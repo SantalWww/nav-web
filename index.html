@@ -5,6 +5,15 @@
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>打车项目</title>
+    <!-- 
+      重要：高德地图 JS API 2.0 必须配置安全密钥，否则会报 INVALID_USER_SCODE 错误。
+      请登录高德开放平台控制台，在"应用管理" -> "我的应用"中找到该 Key 对应的安全密钥 (Security Code)。
+    -->
+    <script type="text/javascript">
+      window._AMapSecurityConfig = {
+        securityJsCode: '1d7c56dd9a6582bd3e56521a2abf63b6',
+      }
+    </script>
     <!-- 引入高德地图JS API，替换成你的Key -->
     <script type="text/javascript" src="https://webapi.amap.com/maps?v=2.0&key=661c41cdf043bc1383c5ddb9872f3dc0"></script>
     <!-- 可选：引入定位插件（增强定位能力） -->

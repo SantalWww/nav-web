@@ -34,6 +34,7 @@ const markers = ref({
   end: null
 })
 let mapInstance = null
+const mapContainerRef = ref(null) // 地图组件引用
 
 // 4. 初始化：获取用户真实定位（对接高德定位/后端接口）
 const initUserLocation = async () => {
@@ -46,6 +47,10 @@ const initUserLocation = async () => {
       orderForm.value.startLng = res.data.lng
       orderForm.value.startLat = res.data.lat
       createStartMarker()
+      // 如果已有终点，重新计算费用和规划路线
+      if (orderForm.value.end) {
+        handleCalcFee()
+      }
       closeToast()
       return
     }
@@ -58,6 +63,10 @@ const initUserLocation = async () => {
           orderForm.value.startLng = result.lng
           orderForm.value.startLat = result.lat
           createStartMarker()
+          // 如果已有终点，重新计算费用和规划路线
+          if (orderForm.value.end) {
+            handleCalcFee()
+          }
         } else {
           throw new Error('定位失败，请检查网络')
         }
@@ -72,6 +81,10 @@ const initUserLocation = async () => {
     orderForm.value.startLng = 116.404
     orderForm.value.startLat = 39.915
     createStartMarker()
+    // 如果已有终点，重新计算费用和规划路线
+    if (orderForm.value.end) {
+      handleCalcFee()
+    }
   }
 }
 
@@ -172,6 +185,16 @@ const handleCalcFee = async () => {
     })
     // 地图居中到终点
     mapInstance.setCenter([lngLat.lng, lngLat.lat])
+
+    // 5. 规划路线（调用组件封装的Driving插件）
+    if (mapContainerRef.value) {
+      mapContainerRef.value.drawRoute(
+        orderForm.value.startLng,
+        orderForm.value.startLat,
+        orderForm.value.endLng,
+        orderForm.value.endLat
+      )
+    }
   }
 }
 
@@ -252,6 +275,7 @@ onMounted(() => {
     <!-- 地图区域 -->
     <div class="map-wrapper">
       <MapContainer
+        ref="mapContainerRef"
         :centerLng="orderForm.startLng || 116.404"
         :centerLat="orderForm.startLat || 39.915"
         @mapLoaded="handleMapLoaded"

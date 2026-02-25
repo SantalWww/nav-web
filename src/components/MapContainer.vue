@@ -65,6 +65,54 @@ watch([() => props.centerLng, () => props.centerLat], ([lng, lat]) => {
   if (map) map.setCenter([lng, lat])
 })
 
+// 驾车路线规划实例
+let driving = null
+
+// 绘制路线方法（暴露给父组件）
+const drawRoute = (startLng, startLat, endLng, endLat) => {
+  if (!map) return
+
+  window.AMap.plugin('AMap.Driving', () => {
+    // 如果已经存在实例，先清除之前的路线
+    if (driving) {
+      driving.clear()
+    } else {
+      // 初始化驾车路线规划插件
+      driving = new window.AMap.Driving({
+        map: map,
+        hideMarkers: true, // 隐藏默认的起点/终点标记（使用自定义的）
+        showTraffic: false, // 不显示路况
+        autoFitView: true // 规划结束后自动调整地图视野
+      })
+    }
+
+    // 根据起终点经纬度规划路线
+    driving.search(
+      new window.AMap.LngLat(startLng, startLat),
+      new window.AMap.LngLat(endLng, endLat),
+      (status, result) => {
+        if (status === 'complete') {
+          // 规划成功
+          console.log('路线规划成功')
+        } else {
+          // 规划失败
+          console.error('路线规划失败：', result)
+          if (result === 'INVALID_USER_SCODE') {
+            alert('高德地图配置错误：缺少安全密钥。请在 index.html 中配置 securityJsCode。')
+          } else {
+            alert(`路线规划失败：${typeof result === 'string' ? result : '请检查起终点是否有效'}`)
+          }
+        }
+      }
+    )
+  })
+}
+
+// 暴露方法给父组件
+defineExpose({
+  drawRoute
+})
+
 // DOM渲染完成后初始化地图（关键：确保容器已存在）
 onMounted(() => {
   setTimeout(initMap, 100) // 延迟100ms，避免DOM未加载完成
