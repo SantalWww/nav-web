@@ -19,6 +19,8 @@
     "axios": "^1.13.5",
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^4.7.1",
+    "socket.io": "^4.8.3",
+    "socket.io-client": "^4.7.5",
     "vant": "^4.9.22",
     "vue": "^3.5.28",
     "vue-router": "^5.0.2"
@@ -46,6 +48,7 @@
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
+  "packageManager": "pnpm@9.12.0",
   "lint-staged": {
     "*.{js,ts,vue}": [
       "eslint --fix"

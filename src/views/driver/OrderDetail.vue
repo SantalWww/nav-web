@@ -1,93 +1,430 @@
-<script setup>
-import BaseHeader from '@/components/BaseHeader.vue'
-import MapContainer from '@/components/MapContainer.vue'
-import OrderStatusTag from '@/components/OrderStatusTag.vue'
-import { useRoute } from 'vue-router'
-import { ref } from 'vue'
-
-const route = useRoute()
-// 获取订单ID
-const orderId = route.params.id
-
-// 模拟订单详情
-const orderDetail = ref({
-  id: orderId,
-  start: '天安门',
-  end: '王府井',
-  status: 'accepted',
-  fee: 15,
-  driver: {
-    name: '王师傅',
-    car: '京A12345',
-    phone: '13800138000'
-  },
-  driverLocation: { lng: 116.404, lat: 39.915 } // 司机实时位置
-})
-
-// 取消订单（仅待接单状态可用）
-const cancelOrder = () => {
-  if (orderDetail.value.status !== 'pending') {
-    vanToast('仅待接单订单可取消！')
-    return
-  }
-  orderDetail.value.status = 'cancelled'
-  vanToast('订单已取消！')
-}
-
-import { Toast as vanToast } from 'vant'
-</script>
-
 <template>
-  <div class="page-container">
-    <BaseHeader title="订单详情" />
-
-    <!-- 地图区域 -->
-    <div class="map-wrapper">
+  <div class="detail-page">
+    <div class="map-bg">
       <MapContainer
-        :centerLng="116.414"
-        :centerLat="39.925"
+        :centerLng="centerLng"
+        :centerLat="centerLat"
         :showLocation="false"
+        @mapLoaded="handleMapLoaded"
       />
+      <div class="top-bar">
+        <div class="back-btn" @click="router.back()">
+          <van-icon name="arrow-left" />
+        </div>
+        <div class="page-title">订单详情</div>
+      </div>
     </div>
-    <!-- 订单信息 -->
-    <div style="padding: 16px; background-color: #fff;">
-      <van-cell-group>
-        <van-cell title="订单状态">
-          <OrderStatusTag :status="orderDetail.status" />
-        </van-cell>
-        <van-cell title="起点" :value="orderDetail.start" />
-        <van-cell title="终点" :value="orderDetail.end" />
-        <van-cell title="预估费用" :value="`${orderDetail.fee}元`" />
-        <!-- 司机信息（已接单状态显示） -->
-        <van-cell v-if="orderDetail.status === 'accepted'" title="司机信息">
-          <div>
-            <p>{{ orderDetail.driver.name }} {{ orderDetail.driver.car }}</p>
-            <p style="font-size: 12px; color: #999; margin-top: 4px;">{{ orderDetail.driver.phone }}</p>
+
+    <div class="bottom-panel">
+      <!-- 状态与ETA -->
+      <div class="status-header">
+        <div class="status-info">
+          <div class="main-status">{{ statusText[orderDetail?.status] }}</div>
+          <div class="sub-status" v-if="etaDurationMin">
+            {{ isToStart ? '距起点' : '距终点' }} {{ etaDistanceKm }}km，预计 {{ etaDurationMin }}分钟
           </div>
-        </van-cell>
-      </van-cell-group>
-    </div>
-    <!-- 操作按钮 -->
-    <div class="btn-group" v-if="orderDetail.status === 'pending'">
-      <van-button type="danger" size="large" block @click="cancelOrder">
-        取消订单
-      </van-button>
-    </div>
-    <div class="btn-group" v-if="orderDetail.status === 'accepted'">
-      <van-button type="primary" size="large" block>
-        联系司机
-      </van-button>
+        </div>
+        <div class="passenger-avatar">
+          <img src="https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg" alt="乘客" />
+        </div>
+      </div>
+
+      <!-- 乘客信息 -->
+      <div class="passenger-card">
+        <div class="info-row">
+          <span class="phone">尾号8888</span>
+          <span class="rating"><van-icon name="star" color="#ff976a" /> 4.9</span>
+        </div>
+        <div class="info-row actions">
+          <div class="action-btn"><van-icon name="phone-o" /> 电话</div>
+          <div class="action-btn"><van-icon name="chat-o" /> 消息</div>
+        </div>
+      </div>
+
+      <!-- 路线信息 -->
+      <div class="route-card">
+        <div class="route-item">
+          <div class="dot green"></div>
+          <div class="address">{{ orderDetail?.start }}</div>
+        </div>
+        <div class="route-item">
+          <div class="dot red"></div>
+          <div class="address">{{ orderDetail?.end }}</div>
+        </div>
+        <div class="divider"></div>
+        <div class="fee-row">
+          <span>预估收益</span>
+          <span class="price">¥{{ orderDetail?.fee }}</span>
+        </div>
+      </div>
+
+      <!-- 操作按钮区 -->
+      <div class="action-area">
+        <!-- 已接单：取消/上车 -->
+        <div class="btn-group" v-if="orderDetail?.status === 'accepted'">
+          <van-button class="sub-btn" round block plain @click="handleCancelDriver">取消接单</van-button>
+          <van-button class="main-btn" round block type="primary" color="#00b578" @click="handlePickup">乘客上车</van-button>
+        </div>
+        <!-- 行程中：到达 -->
+        <div class="btn-group" v-else-if="orderDetail?.status === 'picked_up'">
+          <van-button class="main-btn" round block type="primary" color="#00b578" @click="handleFinish">到达终点</van-button>
+        </div>
+        <!-- 其他状态：仅返回 -->
+        <div class="btn-group" v-else>
+          <van-button round block plain @click="router.back()">返回列表</van-button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
+<script setup>
+import MapContainer from '@/components/MapContainer.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { getOrderDetail, pickupOrder, finishOrder, cancelOrder } from '@/api/order'
+import socket from '@/utils/socket'
+import { showToast } from 'vant'
+
+const route = useRoute()
+const router = useRouter()
+const orderId = route.params.id
+
+const orderDetail = ref(null)
+const centerLng = computed(() => Number(orderDetail.value?.end_lng) || 116.404)
+const centerLat = computed(() => Number(orderDetail.value?.end_lat) || 39.915)
+
+const isToStart = computed(() => orderDetail.value?.status === 'accepted')
+const statusText = {
+  pending: '等待接单',
+  accepted: '前往起点接乘客',
+  picked_up: '送乘客前往终点',
+  finished: '订单已完成',
+  cancelled: '订单已取消'
+}
+
+let timer = null
+let mapInstance = null
+let startMarker = null
+let endMarker = null
+let driving = null
+let drivingCalc = null
+let lastEtaTs = 0
+const etaDistanceKm = ref(null)
+const etaDurationMin = ref(null)
+
+// 地图绘制逻辑
+const drawMarkersAndRoute = () => {
+  if (!mapInstance || !window.AMap || !orderDetail.value) return
+  const sLng = Number(orderDetail.value.start_lng)
+  const sLat = Number(orderDetail.value.start_lat)
+  const eLng = Number(orderDetail.value.end_lng)
+  const eLat = Number(orderDetail.value.end_lat)
+  
+  if (startMarker) mapInstance.remove(startMarker)
+  if (endMarker) mapInstance.remove(endMarker)
+  
+  startMarker = new window.AMap.Marker({
+    position: [sLng, sLat],
+    map: mapInstance,
+    icon: new window.AMap.Icon({
+      size: new window.AMap.Size(24, 24),
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
+    })
+  })
+  
+  endMarker = new window.AMap.Marker({
+    position: [eLng, eLat],
+    map: mapInstance,
+    icon: new window.AMap.Icon({
+      size: new window.AMap.Size(24, 24),
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
+    })
+  })
+  
+  if (!driving) {
+    window.AMap.plugin('AMap.Driving', () => {
+      driving = new window.AMap.Driving({ map: mapInstance, hideMarkers: true })
+      driving.search([sLng, sLat], [eLng, eLat])
+    })
+  } else {
+    driving.search([sLng, sLat], [eLng, eLat])
+  }
+}
+
+const handleMapLoaded = (m) => {
+  mapInstance = m
+  drawMarkersAndRoute()
+}
+
+const fetchDetail = async () => {
+  const res = await getOrderDetail(orderId)
+  if (res?.code === 200) {
+    orderDetail.value = res.data
+    drawMarkersAndRoute()
+  } else {
+    showToast('订单不存在')
+    router.back()
+  }
+}
+
+const handlePickup = async () => {
+  const res = await pickupOrder(orderId, orderDetail.value.driver_id)
+  if (res?.code === 200) orderDetail.value.status = 'picked_up'
+}
+
+const handleFinish = async () => {
+  const res = await finishOrder(orderId, orderDetail.value.driver_id)
+  if (res?.code === 200) orderDetail.value.status = 'finished'
+}
+
+const handleCancelDriver = async () => {
+  const res = await cancelOrder(orderId, orderDetail.value.driver_id, 'driver')
+  if (res?.code === 200) {
+    orderDetail.value.status = 'cancelled'
+    showToast('已取消接单')
+    router.back()
+  }
+}
+
+onMounted(async () => {
+  await fetchDetail()
+  socket.emit('order:subscribe', { orderId })
+  
+  // 模拟位置上报与ETA计算
+  let t = 0
+  timer = setInterval(() => {
+    t += 1
+    // 模拟位置移动
+    const baseLng = Number(orderDetail.value?.end_lng) || 116.404
+    const baseLat = Number(orderDetail.value?.end_lat) || 39.915
+    const lng = Number((baseLng + Math.sin(t / 10) * 0.005).toFixed(6))
+    const lat = Number((baseLat + Math.cos(t / 10) * 0.005).toFixed(6))
+    
+    // 仅在未完成且未取消时上报
+    if (['accepted', 'picked_up'].includes(orderDetail.value?.status)) {
+      socket.emit('location:update', { orderId, role: 'driver', lng, lat })
+      
+      // ETA计算
+      const now = Date.now()
+      if (now - lastEtaTs > 8000 && window.AMap) {
+        lastEtaTs = now
+        const targetLng = Number(isToStart.value ? orderDetail.value.start_lng : orderDetail.value.end_lng)
+        const targetLat = Number(isToStart.value ? orderDetail.value.start_lat : orderDetail.value.end_lat)
+        
+        const ensureCalc = () => {
+          if (!drivingCalc) drivingCalc = new window.AMap.Driving({ map: null })
+          drivingCalc.search([lng, lat], [targetLng, targetLat], (status, result) => {
+            if (status === 'complete' && result?.routes?.[0]) {
+              etaDistanceKm.value = (result.routes[0].distance / 1000).toFixed(2)
+              etaDurationMin.value = Math.ceil(result.routes[0].time / 60)
+            }
+          })
+        }
+        
+        if (!window.AMap.Driving) window.AMap.plugin('AMap.Driving', ensureCalc)
+        else ensureCalc()
+      }
+    }
+  }, 2000)
+})
+
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+})
+</script>
+
 <style scoped>
-.van-cell-group {
-  margin: 0;
+.detail-page {
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+  background: #f7f8fa;
+}
+
+.map-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 65%;
+}
+
+.top-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 15px;
+  display: flex;
+  align-items: center;
+  z-index: 10;
+}
+
+.back-btn {
+  width: 36px;
+  height: 36px;
+  background: #fff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  font-size: 20px;
+}
+
+.page-title {
+  flex: 1;
+  text-align: center;
+  font-weight: 600;
+  font-size: 16px;
+  margin-right: 36px;
+  text-shadow: 0 1px 2px rgba(255,255,255,0.8);
+}
+
+.bottom-panel {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 40%;
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -5px 20px rgba(0,0,0,0.05);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  overflow-y: auto;
+}
+
+.status-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.main-status {
+  font-size: 20px;
+  font-weight: bold;
+  color: #333;
+}
+
+.sub-status {
+  font-size: 12px;
+  color: #666;
+  margin-top: 4px;
+}
+
+.passenger-avatar img {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.passenger-card {
+  background: #f9fafc;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.phone {
+  font-weight: bold;
+  font-size: 16px;
+  color: #333;
+}
+
+.rating {
+  font-size: 12px;
+  color: #666;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.actions {
+  margin-top: 10px;
+  margin-bottom: 0;
+  justify-content: flex-start;
+  gap: 20px;
+}
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  color: #333;
+}
+
+.route-card {
+  border-top: 1px solid #eee;
+  padding-top: 15px;
+}
+
+.route-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dot.green { background: #00b578; }
+.dot.red { background: #ff5252; }
+
+.address {
+  font-size: 14px;
+  color: #333;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fee-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 14px;
+  color: #666;
+}
+
+.price {
+  font-size: 18px;
+  font-weight: bold;
+  color: #ff5252;
+}
+
+.action-area {
+  margin-top: auto;
 }
 
 .btn-group {
-  padding: 20px 16px;
-  background-color: #fff;
+  display: flex;
+  gap: 12px;
+}
+
+.sub-btn {
+  flex: 1;
+}
+
+.main-btn {
+  flex: 2;
 }
 </style>

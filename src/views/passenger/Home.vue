@@ -1,7 +1,6 @@
 <!-- src/views/passenger/Home.vue -->
 <script setup>
 // 1. 引入通用组件
-import BaseHeader from '@/components/BaseHeader.vue'
 import MapContainer from '@/components/MapContainer.vue'
 import { useRouter } from 'vue-router'
 
@@ -25,46 +24,156 @@ const handleLocationChange = (position) => {
 </script>
 
 <template>
-  <!-- 页面容器：flex垂直布局，占满全屏 -->
   <div class="page-container">
-    <!-- 通用头部 -->
-    <BaseHeader title="乘客打车" />
-
-    <!-- 地图容器：flex:1 占满剩余高度（关键！否则地图无高度） -->
-    <div class="map-wrapper">
+    <div class="map-bg">
       <MapContainer
         @mapLoaded="handleMapLoaded"
         @locationChange="handleLocationChange"
       />
     </div>
 
-    <!-- 底部操作按钮 -->
-    <div class="btn-group">
-      <van-button type="primary" size="large" block @click="toCreateOrder">
-        去打车
-      </van-button>
+    <div class="home-card">
+      <div class="header">
+        <h2>👋 你好，要去哪里？</h2>
+      </div>
+
+      <div class="address-input" @click="toCreateOrder">
+        <div class="dot green"></div>
+        <div class="text">我的位置</div>
+      </div>
+      <div class="address-input destination" @click="toCreateOrder">
+        <div class="dot red"></div>
+        <div class="text placeholder">输入目的地...</div>
+      </div>
+
+      <div class="quick-actions">
+        <div class="action-item" @click="router.push('/passenger/order/list')">
+          <div class="icon-box blue"><van-icon name="orders-o" /></div>
+          <span>行程</span>
+        </div>
+        <div class="action-item">
+          <div class="icon-box orange"><van-icon name="star-o" /></div>
+          <span>收藏</span>
+        </div>
+        <div class="action-item">
+          <div class="icon-box purple"><van-icon name="service-o" /></div>
+          <span>客服</span>
+        </div>
+        <div class="action-item">
+          <div class="icon-box green"><van-icon name="setting-o" /></div>
+          <span>设置</span>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* 核心样式：保证页面和地图容器有宽高 */
 .page-container {
   width: 100vw;
   height: 100vh;
+  position: relative;
+  overflow: hidden;
+}
+
+.map-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 70%;
+}
+
+.home-card {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 35%;
+  background: #fff;
+  border-radius: 20px 20px 0 0;
+  padding: 25px 20px;
+  box-shadow: 0 -5px 20px rgba(0,0,0,0.05);
   display: flex;
   flex-direction: column;
+  gap: 20px;
 }
 
-/* 地图区域：flex:1 占满除头部和按钮外的所有空间 */
-.map-wrapper {
-  flex: 1;
-  width: 100%;
-  height: 0; /* 配合flex:1，强制占满剩余高度 */
+.header h2 {
+  margin: 0;
+  font-size: 22px;
+  color: #333;
 }
 
-.btn-group {
-  padding: 20px 16px;
-  background-color: #fff;
+.address-input {
+  background: #f7f8fa;
+  padding: 15px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
 }
+
+.address-input:active {
+  background: #f0f2f5;
+}
+
+.address-input.destination {
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.dot.green { background: #00b578; }
+.dot.red { background: #ff5252; }
+
+.text {
+  font-size: 16px;
+  color: #333;
+  font-weight: 500;
+}
+.text.placeholder {
+  color: #999;
+}
+
+.quick-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #666;
+  cursor: pointer;
+}
+
+.icon-box {
+  width: 45px;
+  height: 45px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  transition: transform 0.1s;
+}
+.action-item:active .icon-box {
+  transform: scale(0.9);
+}
+
+.icon-box.blue { background: #e8f3ff; color: #1989fa; }
+.icon-box.orange { background: #fff7e6; color: #ff976a; }
+.icon-box.purple { background: #f2f0ff; color: #722ed1; }
+.icon-box.green { background: #e6fffa; color: #00b578; }
 </style>

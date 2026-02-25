@@ -5,7 +5,10 @@ import cors from 'cors'
 import bodyParser from 'body-parser'
 import mysql from 'mysql2/promise'
 import crypto from 'crypto' // 用于MD5加密和生成token
-import process from 'node:process' 
+import process from 'node:process'
+import { createServer } from 'node:http'
+import { Server } from 'socket.io'
+import jwt from 'jsonwebtoken'
 
 // 创建express实例
 const app = express()
@@ -39,6 +42,36 @@ const testDBConnection = async () => {
   }
 }
 
+// 简易迁移：确保orders.status包含 picked_up
+const migrateSchema = async () => {
+  try {
+    const [rows] = await pool.query("SHOW COLUMNS FROM orders LIKE 'status'")
+    const type = rows?.[0]?.Type || ''
+    if (type && !type.includes('picked_up')) {
+      await pool.query("ALTER TABLE orders MODIFY COLUMN status ENUM('pending','accepted','picked_up','finished','cancelled') NOT NULL DEFAULT 'pending'")
+      console.log('🛠️ 已为 orders.status 增加 picked_up 枚举值')
+    }
+  } catch (e) {
+    console.warn('⚠️ 迁移检查失败（可忽略）：', e.message)
+  }
+}
+
+// 鉴权中间件（校验JWT）
+const auth = (req, res, next) => {
+  const header = req.headers.authorization || ''
+  const token = header.split(' ')[1]
+  if (!token) {
+    return res.status(401).json({ code: 401, msg: '未授权', data: null })
+  }
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET || 'dev_secret_change_me')
+    req.user = payload
+    next()
+  } catch (e) {
+    return res.status(401).json({ code: 401, msg: '登录已失效，请重新登录', data: null })
+  }
+}
+
 // ====================== 地图相关接口 ======================
 app.get('/api/map/geocode', async (req, res) => {
   try {
@@ -47,8 +80,8 @@ app.get('/api/map/geocode', async (req, res) => {
 
     const baseLng = 116.404
     const baseLat = 39.915
-    const lng = (baseLng + (Math.random() - 0.5) * 0.2).toFixed(6)
-    const lat = (baseLat + (Math.random() - 0.5) * 0.2).toFixed(6)
+    const lng = Number((baseLng + (Math.random() - 0.5) * 0.2).toFixed(6))
+    const lat = Number((baseLat + (Math.random() - 0.5) * 0.2).toFixed(6))
 
     res.json({
       code: 200,
@@ -64,6 +97,9 @@ app.get('/api/map/geocode', async (req, res) => {
 app.get('/api/map/calc-fee', async (req, res) => {
   try {
     const { startLng, startLat, endLng, endLat } = req.query
+    if (!startLng || !startLat || !endLng || !endLat) {
+      return res.json({ code: 400, msg: '缺少经纬度参数' })
+    }
     const fee = Math.floor(Math.random() * 25) + 5
 
     res.json({
@@ -77,20 +113,33 @@ app.get('/api/map/calc-fee', async (req, res) => {
   }
 })
 
-// ====================== 订单相关接口 ======================
-app.post('/api/order/create', async (req, res) => {
+// ====================== 订单相关接口（受保护） ======================
+app.post('/api/order/create', auth, async (req, res) => {
   try {
     const { userId, role, start, startLng, startLat, end, endLng, endLat, fee } = req.body
 
-    if (!userId || !end || !fee) {
-      return res.json({ code: 400, msg: '参数不全：用户ID、目的地、费用不能为空' })
+    console.log('[Create Order Debug] Body:', req.body);
+
+    if (!userId || !start || !end || !fee) {
+      return res.json({ code: 400, msg: '参数不全：用户ID、起点、终点、费用不能为空' })
     }
 
-    const [result] = await pool.execute(
-      `INSERT INTO orders (user_id, role, start, start_lng, start_lat, end, end_lng, end_lat, fee)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, role, start, startLng, startLat, end, endLng, endLat, fee]
-    )
+    // 确保数值类型正确
+    const sLng = Number(startLng) || 0
+    const sLat = Number(startLat) || 0
+    const eLng = Number(endLng) || 0
+    const eLat = Number(endLat) || 0
+    const orderFee = Number(fee) || 0
+    // 确保role有默认值
+    const orderRole = role || 'passenger'
+
+    const query = `INSERT INTO orders (user_id, role, start, start_lng, start_lat, end, end_lng, end_lat, fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    const params = [userId, orderRole, start, sLng, sLat, end, eLng, eLat, orderFee];
+
+    console.log('[Create Order Debug] SQL:', query);
+    console.log('[Create Order Debug] Params:', params);
+
+    const [result] = await pool.execute(query, params)
 
     res.json({
       code: 200,
@@ -103,20 +152,35 @@ app.post('/api/order/create', async (req, res) => {
   }
 })
 
-app.get('/api/order/list', async (req, res) => {
+app.get('/api/order/list', auth, async (req, res) => {
   try {
+    // 司机端获取列表逻辑修正：
+    // 1. 司机可以看到所有 status='pending' 的订单（抢单大厅）
+    // 2. 司机可以看到自己接的单（driver_id = self）
+
     const { role, userId } = req.query
     let sql = 'SELECT * FROM orders WHERE 1=1'
     const params = []
 
-    if (userId) {
-      sql += ' AND user_id = ?'
+    if (role === 'passenger') {
+      // 乘客只能看自己的单
+      if (userId) {
+        sql += ' AND user_id = ?'
+        params.push(userId)
+      }
+    } else if (role === 'driver') {
+      // 司机端逻辑：显示 (待接单) OR (自己接的单)
+      // 注意：这里的 userId 其实是 driverId
+      sql += ' AND (status = "pending" OR driver_id = ?)'
       params.push(userId)
+    } else {
+      // 默认逻辑（保留原有，但其实不太对）
+      if (userId) {
+        sql += ' AND user_id = ?'
+        params.push(userId)
+      }
     }
-    if (role) {
-      sql += ' AND role = ?'
-      params.push(role)
-    }
+
     sql += ' ORDER BY create_time DESC'
 
     const [rows] = await pool.execute(sql, params)
@@ -132,9 +196,12 @@ app.get('/api/order/list', async (req, res) => {
   }
 })
 
-app.get('/api/order/detail/:id', async (req, res) => {
+app.get('/api/order/detail/:id', auth, async (req, res) => {
   try {
     const { id } = req.params
+    if (!id || isNaN(Number(id))) {
+      return res.json({ code: 400, msg: '无效的订单ID', data: null })
+    }
     const [rows] = await pool.execute(
       'SELECT * FROM orders WHERE id = ?',
       [id]
@@ -155,9 +222,13 @@ app.get('/api/order/detail/:id', async (req, res) => {
   }
 })
 
-app.post('/api/order/accept', async (req, res) => {
+app.post('/api/order/accept', auth, async (req, res) => {
   try {
     const { orderId, driverId } = req.body
+
+    if (!orderId || !driverId) {
+      return res.json({ code: 400, msg: '参数不全', data: null })
+    }
 
     const [rows] = await pool.execute(
       'SELECT * FROM orders WHERE id = ? AND status = ?',
@@ -173,6 +244,8 @@ app.post('/api/order/accept', async (req, res) => {
       ['accepted', driverId, orderId]
     )
 
+    io.to(`order:${orderId}`).emit('order:status', { orderId, status: 'accepted', driverId })
+
     res.json({
       code: 200,
       msg: '接单成功',
@@ -181,6 +254,165 @@ app.post('/api/order/accept', async (req, res) => {
   } catch (err) {
     console.error('司机接单报错：', err)
     res.json({ code: 500, msg: '接单失败，请重试', data: null })
+  }
+})
+
+// 取消订单（乘客/司机）
+app.post('/api/order/cancel', auth, async (req, res) => {
+  try {
+    const uid = req.user?.id
+    const urole = req.user?.role
+    const { orderId, userId, role } = req.body
+
+    console.log(`[Cancel Debug] uid=${uid}, urole=${urole}, body=${JSON.stringify(req.body)}`)
+
+    if (!orderId) return res.json({ code: 400, msg: '缺少订单ID', data: null })
+
+    // 移除前端参数的一致性强校验，改用 Token 直接鉴权
+    // if (userId && Number(userId) !== Number(uid)) ...
+    // if (role && role !== urole) ...
+
+    const [rows] = await pool.execute('SELECT id, user_id, driver_id, status FROM orders WHERE id = ?', [orderId])
+    if (!rows.length) return res.json({ code: 404, msg: '订单不存在', data: null })
+    const order = rows[0]
+
+    // 权限与状态限制：
+    // - 乘客可在 pending/accepted 阶段取消
+    // - 司机可在 accepted 阶段取消（未接到乘客）
+    let allowed = false
+
+    // 乘客取消逻辑
+    if (urole === 'passenger') {
+      if (Number(order.user_id) === Number(uid)) {
+        if (order.status === 'pending' || order.status === 'accepted') {
+          allowed = true
+        } else {
+          return res.json({ code: 400, msg: '当前订单状态不可取消', data: null })
+        }
+      } else {
+        return res.json({ code: 403, msg: '无权操作他人订单', data: null })
+      }
+    }
+
+    // 司机取消逻辑
+    else if (urole === 'driver') {
+      if (Number(order.driver_id) === Number(uid)) {
+        if (order.status === 'accepted') {
+          allowed = true
+        } else {
+          return res.json({ code: 400, msg: '当前订单状态不可取消', data: null })
+        }
+      } else {
+        return res.json({ code: 403, msg: '无权操作他人订单', data: null })
+      }
+    }
+
+    if (!allowed) return res.json({ code: 400, msg: '操作不被允许', data: null })
+
+    await pool.execute('UPDATE orders SET status = ? WHERE id = ?', ['cancelled', orderId])
+    io.to(`order:${orderId}`).emit('order:status', { orderId, status: 'cancelled', cancelledBy: urole, userId: uid })
+    return res.json({ code: 200, msg: '订单已取消', data: { orderId } })
+  } catch (err) {
+    console.error('取消订单报错：', err)
+    res.json({ code: 500, msg: '取消失败，请重试', data: null })
+  }
+})
+
+// 司机确认乘客上车（accepted -> picked_up）
+app.post('/api/order/pickup', auth, async (req, res) => {
+  try {
+    const { orderId, driverId } = req.body
+    if (!orderId || !driverId) return res.json({ code: 400, msg: '参数不全' })
+
+    const [rows] = await pool.execute(
+      'SELECT * FROM orders WHERE id = ? AND status = ? AND driver_id = ?',
+      [orderId, 'accepted', driverId]
+    )
+    if (rows.length === 0) {
+      return res.json({ code: 400, msg: '订单状态不允许或司机不匹配', data: null })
+    }
+    await pool.execute('UPDATE orders SET status = ? WHERE id = ?', ['picked_up', orderId])
+    io.to(`order:${orderId}`).emit('order:status', { orderId, status: 'picked_up', driverId })
+    res.json({ code: 200, msg: '已标记上车', data: { orderId } })
+  } catch (err) {
+    console.error('标记上车报错：', err)
+    res.json({ code: 500, msg: '操作失败，请重试', data: null })
+  }
+})
+
+// 司机确认完成（picked_up -> finished）
+app.post('/api/order/finish', auth, async (req, res) => {
+  try {
+    const { orderId, driverId } = req.body
+    if (!orderId || !driverId) return res.json({ code: 400, msg: '参数不全' })
+
+    const [rows] = await pool.execute(
+      'SELECT * FROM orders WHERE id = ? AND status = ? AND driver_id = ?',
+      [orderId, 'picked_up', driverId]
+    )
+    if (rows.length === 0) {
+      return res.json({ code: 400, msg: '订单状态不允许或司机不匹配', data: null })
+    }
+    await pool.execute('UPDATE orders SET status = ? WHERE id = ?', ['finished', orderId])
+    io.to(`order:${orderId}`).emit('order:status', { orderId, status: 'finished', driverId })
+    res.json({ code: 200, msg: '订单已完成', data: { orderId } })
+  } catch (err) {
+    console.error('标记完成报错：', err)
+    res.json({ code: 500, msg: '操作失败，请重试', data: null })
+  }
+})
+
+// 司机端：获取今日数据
+app.get('/api/driver/stats', auth, async (req, res) => {
+  try {
+    const driverId = req.user.id
+    if (req.user.role !== 'driver') return res.json({ code: 403, msg: '无权访问', data: null })
+
+    // 获取今日0点时间戳
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const todayStr = today.toISOString().slice(0, 19).replace('T', ' ')
+
+    const [rows] = await pool.execute(
+      `SELECT COUNT(*) as count, SUM(fee) as income
+       FROM orders
+       WHERE driver_id = ? AND status = 'finished' AND create_time >= ?`,
+      [driverId, todayStr]
+    )
+
+    res.json({
+      code: 200,
+      msg: '获取数据成功',
+      data: {
+        todayCount: rows[0].count || 0,
+        todayIncome: rows[0].income || 0,
+        serviceScore: 4.9 // 模拟数据
+      }
+    })
+  } catch (err) {
+    console.error('获取司机数据报错：', err)
+    res.json({ code: 500, msg: '获取数据失败', data: null })
+  }
+})
+
+// 司机端：获取推荐订单（简化为获取最新的 pending 订单）
+app.get('/api/driver/recommend', auth, async (req, res) => {
+  try {
+    if (req.user.role !== 'driver') return res.json({ code: 403, msg: '无权访问', data: null })
+
+    // 获取最新的一个待接单
+    const [rows] = await pool.execute(
+      'SELECT * FROM orders WHERE status = "pending" ORDER BY create_time DESC LIMIT 1'
+    )
+
+    res.json({
+      code: 200,
+      msg: '获取推荐成功',
+      data: rows[0] || null
+    })
+  } catch (err) {
+    console.error('获取推荐订单报错：', err)
+    res.json({ code: 500, msg: '获取推荐失败', data: null })
   }
 })
 
@@ -200,8 +432,8 @@ app.post('/api/user/login', async (req, res) => {
       return res.json({ code: 401, msg: '用户名或密码错误', data: null })
     }
 
-    const token = crypto.randomBytes(16).toString('hex')
-    await pool.execute('UPDATE users SET token = ? WHERE id = ?', [token, rows[0].id])
+    const payload = { id: rows[0].id, username: rows[0].username, role: rows[0].role }
+    const token = jwt.sign(payload, process.env.JWT_SECRET || 'dev_secret_change_me', { expiresIn: '7d' })
 
     res.json({
       code: 200,
@@ -210,7 +442,7 @@ app.post('/api/user/login', async (req, res) => {
         id: rows[0].id,
         username: rows[0].username,
         role: rows[0].role,
-        token: token
+        token
       }
     })
   } catch (err) {
@@ -219,9 +451,115 @@ app.post('/api/user/login', async (req, res) => {
   }
 })
 
-// ====================== 启动服务 ======================
-testDBConnection().then(() => {
-  app.listen(PORT, () => {
+// ====================== 用户注册接口 ======================
+app.post('/api/user/register', async (req, res) => {
+  try {
+    const { username, password, role } = req.body
+    if (!username || !password) {
+      return res.json({ code: 400, msg: '用户名与密码不能为空', data: null })
+    }
+    const userRole = role && ['passenger', 'driver'].includes(role) ? role : 'passenger'
+    const [exists] = await pool.execute('SELECT id FROM users WHERE username = ?', [username])
+    if (exists.length > 0) {
+      return res.json({ code: 409, msg: '用户名已存在', data: null })
+    }
+    const md5Password = crypto.createHash('md5').update(password).digest('hex')
+    const [result] = await pool.execute(
+      'INSERT INTO users (username, password, role) VALUES (?, ?, ?)',
+      [username, md5Password, userRole]
+    )
+    const payload = { id: result.insertId, username, role: userRole }
+    const token = jwt.sign(payload, process.env.JWT_SECRET || 'dev_secret_change_me', { expiresIn: '7d' })
+    return res.json({
+      code: 200,
+      msg: '注册成功',
+      data: { id: result.insertId, username, role: userRole, token }
+    })
+  } catch (err) {
+    console.error('用户注册报错：', err)
+    res.json({ code: 500, msg: '注册失败，请重试', data: null })
+  }
+})
+
+app.get('/api/map/location/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params
+    const baseLng = 116.404
+    const baseLat = 39.915
+    const lng = Number((baseLng + (Math.random() - 0.5) * 0.02).toFixed(6))
+    const lat = Number((baseLat + (Math.random() - 0.5) * 0.02).toFixed(6))
+    res.json({
+      code: 200,
+      msg: '定位成功',
+      data: {
+        userId,
+        address: '北京市东城区附近',
+        lng,
+        lat
+      }
+    })
+  } catch (err) {
+    res.json({ code: 500, msg: '定位失败，请重试', data: null })
+  }
+})
+
+const server = createServer(app)
+const io = new Server(server, { cors: { origin: '*' } })
+
+io.use((socket, next) => {
+  try {
+    const token = socket.handshake?.auth?.token
+    if (!token) {
+      return next(new Error('unauthorized'))
+    }
+    const payload = jwt.verify(token, process.env.JWT_SECRET || 'dev_secret_change_me')
+    socket.data.user = payload
+    next()
+  } catch (e) {
+    next(new Error('unauthorized'))
+  }
+})
+
+io.on('connection', (socket) => {
+  socket.on('order:subscribe', async ({ orderId }) => {
+    try {
+      if (!orderId) return
+      const [rows] = await pool.execute('SELECT id, user_id, driver_id FROM orders WHERE id = ?', [orderId])
+      if (!rows.length) return
+      const order = rows[0]
+      const uid = socket.data?.user?.id
+      if (uid && (uid === order.user_id || uid === order.driver_id)) {
+        socket.join(`order:${orderId}`)
+      } else {
+        socket.emit('order:subscribe:denied', { orderId })
+      }
+    } catch {
+      // ignore
+    }
+  })
+  socket.on('location:update', async ({ orderId, role, lng, lat }) => {
+    try {
+      if (!orderId || !role || lng === undefined || lat === undefined) return
+      // 仅允许已分配该订单的司机上报位置
+      if (role === 'driver') {
+        const uid = socket.data?.user?.id
+        if (!uid) return
+        const [rows] = await pool.execute('SELECT driver_id FROM orders WHERE id = ?', [orderId])
+        if (!rows.length || rows[0].driver_id !== uid) return
+        io.to(`order:${orderId}`).emit('driver:location', { orderId, userId: uid, lng, lat })
+      } else if (role === 'passenger') {
+        const uid = socket.data?.user?.id
+        io.to(`order:${orderId}`).emit('passenger:location', { orderId, userId: uid, lng, lat })
+      }
+    } catch {
+      // ignore
+    }
+  })
+})
+
+testDBConnection().then(async () => {
+  await migrateSchema()
+  server.listen(PORT, () => {
     console.log(`✅ 后端服务已启动，运行在：http://localhost:${PORT}`)
     console.log(`📌 已连接MySQL数据库：${process.env.DB_NAME}@${process.env.DB_HOST}:${process.env.DB_PORT}`)
   })

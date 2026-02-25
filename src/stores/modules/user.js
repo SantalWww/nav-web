@@ -8,26 +8,27 @@ export const useUserStore = defineStore(
   () => {
     // 1. 定义状态（用户信息、是否登录、角色）
     const userInfo = ref({
-      id: '', // 用户ID（后端返回，初期可临时用用户名代替）
-      username: '', // 用户名
-      role: '' // 角色：passenger（乘客）/driver（司机）
+      id: '',
+      username: '',
+      role: '',
+      token: ''
     })
     const isLogin = ref(false) // 是否登录
 
-    // 2. 登录方法（毕设简化版，无需密码）
+    // 2. 登录方法（对接后端）
     const login = (userData) => {
-      // userData格式：{ username: 'xxx', role: 'passenger/driver', id: 'xxx' }
       userInfo.value = {
-        id: userData.id || Date.now().toString(), // 临时用时间戳当ID（后端对接后替换）
+        id: userData.id,
         username: userData.username,
-        role: userData.role
+        role: userData.role,
+        token: userData.token
       }
       isLogin.value = true
     }
 
     // 3. 退出登录方法
     const logout = () => {
-      userInfo.value = { id: '', username: '', role: '' }
+      userInfo.value = { id: '', username: '', role: '', token: '' }
       isLogin.value = false
     }
 

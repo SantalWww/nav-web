@@ -28,3 +28,38 @@ export const acceptOrder = (orderId, driverId) => {
     driverId
   })
 }
+
+// 司机标记上车
+export const pickupOrder = (orderId, driverId) => {
+  return request.post('/order/pickup', {
+    orderId,
+    driverId
+  })
+}
+
+// 司机标记完成
+export const finishOrder = (orderId, driverId) => {
+  return request.post('/order/finish', {
+    orderId,
+    driverId
+  })
+}
+
+// 取消订单（乘客/司机）
+export const cancelOrder = (orderId, userId, role) => {
+  return request.post('/order/cancel', {
+    orderId,
+    userId,
+    role
+  })
+}
+
+// 获取司机今日数据
+export const getDriverStats = () => {
+  return request.get('/driver/stats')
+}
+
+// 获取司机推荐订单
+export const getDriverRecommend = () => {
+  return request.get('/driver/recommend')
+}

@@ -6,6 +6,11 @@ export const login = (username, password) => {
   return request.post('/user/login', { username, password })
 }
 
+// 用户注册
+export const register = (username, password, role = 'passenger') => {
+  return request.post('/user/register', { username, password, role })
+}
+
 // 获取用户信息（可选，基于token）
 export const getUserInfo = (userId) => {
   return request.get(`/user/info/${userId}`)

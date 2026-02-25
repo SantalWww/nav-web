@@ -25,10 +25,26 @@ See [Vite Configuration Reference](https://vite.dev/config/).
 pnpm install
 ```
 
+Monorepo workspace
+
+```sh
+# 安装工作区内所有依赖
+pnpm install
+
+# 仅安装后端依赖
+pnpm --filter taxi-backend install
+```
+
 ### Compile and Hot-Reload for Development
 
 ```sh
 pnpm dev
+```
+
+Backend start
+
+```sh
+pnpm --filter taxi-backend start
 ```
 
 ### Compile and Minify for Production
