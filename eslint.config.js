@@ -27,9 +27,8 @@ export default defineConfig([
   {
     files: ['**/*.{vue,js,mjs,jsx}'],
     rules: {
-      // 只保留代码校验规则，移除 Prettier 相关
-      'vue/multi-word-component-names': ['warn', { ignores: ['index'] }],
-      'vue/no-setup-props-destructure': ['off'],
+      'vue/multi-word-component-names': 'off',
+      'vue/no-setup-props-destructure': 'off',
       'no-undef': 'error'
     }
   }

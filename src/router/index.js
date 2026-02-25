@@ -1,9 +1,102 @@
+// src/router/index.js
 import { createRouter, createWebHistory } from 'vue-router'
+import { useUserStore } from '@/stores/modules/user' // 修正导入路径！
+
+const publicRoutes = [
+  { path: '/', redirect: '/login' },
+  {
+    path: '/login',
+    name: 'Login',
+    component: () => import('@/views/Login.vue'),
+    meta: { title: '登录/注册' }
+  },
+  { path: '/404', name: '404', component: () => import('@/views/404.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/404' }
+]
+
+const passengerRoutes = [
+  {
+    path: '/passenger/home',
+    name: 'PassengerHome',
+    component: () => import('@/views/passenger/Home.vue'),
+    meta: { title: '乘客打车', requiresAuth: true, role: 'passenger' }
+  },
+  {
+    path: '/passenger/order/create',
+    name: 'CreateOrder',
+    component: () => import('@/views/passenger/CreateOrder.vue'),
+    meta: { title: '创建订单', requiresAuth: true, role: 'passenger' }
+  },
+  {
+    path: '/passenger/order/detail/:id',
+    name: 'PassengerOrderDetail',
+    component: () => import('@/views/passenger/OrderDetail.vue'),
+    meta: { title: '订单详情', requiresAuth: true, role: 'passenger' },
+    props: true
+  },
+  {
+    path: '/passenger/order/list',
+    name: 'PassengerOrderList',
+    component: () => import('@/views/passenger/OrderList.vue'),
+    meta: { title: '我的订单', requiresAuth: true, role: 'passenger' }
+  }
+]
+
+const driverRoutes = [
+  {
+    path: '/driver/home',
+    name: 'DriverHome',
+    component: () => import('@/views/driver/Home.vue'),
+    meta: { title: '司机接单', requiresAuth: true, role: 'driver' }
+  },
+  {
+    path: '/driver/order/detail/:id',
+    name: 'DriverOrderDetail',
+    component: () => import('@/views/driver/OrderDetail.vue'),
+    meta: { title: '订单详情', requiresAuth: true, role: 'driver' },
+    props: true
+  },
+  {
+    path: '/driver/order/list',
+    name: 'DriverOrderList',
+    component: () => import('@/views/driver/OrderList.vue'),
+    meta: { title: '我的订单', requiresAuth: true, role: 'driver' }
+  }
+]
+
+const routes = [...publicRoutes, ...passengerRoutes, ...driverRoutes]
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  routes
+})
 
-  routes: []
+// 优化后的路由守卫
+router.beforeEach((to, from, next) => {
+  document.title = to.meta.title || '打车项目'
+  const userStore = useUserStore()
+
+  // 无需登录的页面，直接放行
+  if (!to.meta.requiresAuth) {
+    next()
+    return
+  }
+
+  // 需要登录的页面
+  if (!userStore.isLogin) {
+    // 未登录，跳登录页并记录要返回的路径
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+
+  // 已登录，但角色不匹配
+  if (to.meta.role && to.meta.role !== userStore.userInfo.role) {
+    next({ path: '/404' })
+    return
+  }
+
+  // 登录且角色匹配，放行
+  next()
 })
 
 export default router
