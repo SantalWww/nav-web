@@ -40,7 +40,49 @@ const mapContainerRef = ref(null) // 地图组件引用
 const initUserLocation = async () => {
   try {
     showLoadingToast({ message: '获取定位中...', duration: 0 })
-    // 方式1：调用后端定位接口（和order.js风格一致，直接传userId）
+    // 方式1：优先使用前端高德定位（GPS/IP）
+    if (mapInstance) {
+      showLoadingToast({ message: 'GPS定位中...', duration: 0 })
+      mapInstance.plugin('AMap.Geolocation', () => {
+        const geolocation = new window.AMap.Geolocation({
+          enableHighAccuracy: true,
+          timeout: 10000
+        })
+        geolocation.getCurrentPosition((status, result) => {
+          closeToast()
+          if (status === 'complete') {
+            orderForm.value.start = result.formattedAddress
+            orderForm.value.startLng = result.position.lng
+            orderForm.value.startLat = result.position.lat
+            createStartMarker()
+            // 如果已有终点，重新计算费用和规划路线
+            if (orderForm.value.end) {
+              handleCalcFee()
+            }
+          } else {
+            showToast('GPS定位失败，尝试获取城市定位')
+            // 降级：获取城市级别定位
+            mapInstance.getCity((status, result) => {
+              if (status === 'complete') {
+                orderForm.value.start = result.city || result.province || '北京市'
+                // 城市定位没有精确坐标，只能给个大概或不给
+                // 这里暂时保持空或默认北京
+                if (!orderForm.value.startLng) {
+                   orderForm.value.startLng = 116.404
+                   orderForm.value.startLat = 39.915
+                   orderForm.value.start = '北京市(默认定位)'
+                   createStartMarker()
+                }
+              }
+            })
+          }
+        })
+      })
+      return
+    }
+
+    // 方式2：备用后端接口（如果地图未加载）
+    // ...
     const res = await getUserLocation(userStore.userInfo.id)
     if (res.code === 200) {
       orderForm.value.start = res.data.address
@@ -55,7 +97,6 @@ const initUserLocation = async () => {
       return
     }
 
-    // 方式2：使用高德前端定位（备用兜底）
     if (mapInstance) {
       mapInstance.getCity((status, result) => {
         if (status === 'complete') {
@@ -224,9 +265,9 @@ const handleSubmitOrder = async () => {
     showLoadingToast({ message: '创建订单中...', duration: 0 })
     // 构造真实订单参数
     const orderData = {
-      userId: orderForm.value.userId,
-      role: orderForm.value.role,
-      start: orderForm.value.start,
+      userId: userStore.userInfo.id, // 重新获取，防止初始化为空
+      role: orderForm.value.role || 'passenger',
+      start: orderForm.value.start || '我的位置', // 防止为空
       startLng: orderForm.value.startLng,
       startLat: orderForm.value.startLat,
       end: orderForm.value.end,
@@ -234,6 +275,16 @@ const handleSubmitOrder = async () => {
       endLat: orderForm.value.endLat,
       fee: orderForm.value.fee
     }
+    
+    // 开发调试日志
+    console.log('[Submit Order] Data:', orderData)
+
+    if (!orderData.userId) {
+      showToast('用户信息获取失败，请重新登录')
+      router.push('/login')
+      return
+    }
+
     // 调用真实创建订单接口
     const res = await createOrder(orderData)
     if (res.code !== 200) {
@@ -258,7 +309,56 @@ const handleMapLoaded = (map) => {
   initUserLocation()
 }
 
-// 10. 页面挂载时校验登录状态
+// 10. 处理地图点击事件（选终点）
+const handleMapClick = (e) => {
+  if (!orderForm.value.startLng) {
+    showToast('请先等待定位完成')
+    return
+  }
+  // 填充终点信息
+  orderForm.value.end = e.address || '地图选点'
+  orderForm.value.endLng = e.lng
+  orderForm.value.endLat = e.lat
+
+  // 自动计算费用并规划路线
+  // 注意：这里不需要再调 geocode 解析地址，因为我们已经有经纬度了
+  // 直接复用 handleCalcFee 的后半部分逻辑，或者抽取公共方法
+  // 这里简单起见，手动触发后续逻辑
+  calcRealFee(
+    orderForm.value.startLng,
+    orderForm.value.startLat,
+    orderForm.value.endLng,
+    orderForm.value.endLat
+  ).then(fee => {
+    orderForm.value.fee = fee
+
+    // 创建终点标记
+    if (mapInstance) {
+      if (markers.value.end) mapInstance.remove(markers.value.end)
+      markers.value.end = new window.AMap.Marker({
+        position: [e.lng, e.lat],
+        map: mapInstance,
+        title: orderForm.value.end,
+        icon: new window.AMap.Icon({
+          size: new window.AMap.Size(30, 30),
+          image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
+        })
+      })
+
+      // 规划路线
+      if (mapContainerRef.value) {
+        mapContainerRef.value.drawRoute(
+          orderForm.value.startLng,
+          orderForm.value.startLat,
+          orderForm.value.endLng,
+          orderForm.value.endLat
+        )
+      }
+    }
+  })
+}
+
+// 11. 页面挂载时校验登录状态
 onMounted(() => {
   if (!userStore.isLogin) {
     showToast('请先登录')
@@ -279,6 +379,7 @@ onMounted(() => {
         :centerLng="orderForm.startLng || 116.404"
         :centerLat="orderForm.startLat || 39.915"
         @mapLoaded="handleMapLoaded"
+        @mapClick="handleMapClick"
       />
     </div>
 

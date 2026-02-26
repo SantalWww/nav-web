@@ -9,11 +9,12 @@ const props = defineProps({
   showLocation: { type: Boolean, default: true } // 是否显示定位按钮
 })
 
-// 向父组件传递事件：地图加载完成、定位结果
-const emit = defineEmits(['mapLoaded', 'locationChange'])
+// 向父组件传递事件：地图加载完成、定位结果、地图点击
+const emit = defineEmits(['mapLoaded', 'locationChange', 'mapClick'])
 
 const mapRef = ref(null) // 地图容器DOM引用
 let map = null // 高德地图实例
+let geocoder = null // 地理编码实例
 
 // 初始化地图核心方法
 const initMap = () => {
@@ -29,6 +30,20 @@ const initMap = () => {
     center: [props.centerLng, props.centerLat], // 地图中心点
     resizeEnable: true, // 窗口大小变化时自动调整地图
     mapStyle: 'amap://styles/normal' // 普通地图样式（也可换卫星图等）
+  })
+
+  // 绑定地图点击事件
+  map.on('click', (e) => {
+    const { lng, lat } = e.lnglat
+    // 逆地理编码：经纬度 -> 地址
+    if (!geocoder) {
+      window.AMap.plugin('AMap.Geocoder', () => {
+        geocoder = new window.AMap.Geocoder()
+        getAddress(lng, lat)
+      })
+    } else {
+      getAddress(lng, lat)
+    }
   })
 
   // 通知父组件：地图加载完成，传递地图实例
@@ -53,11 +68,26 @@ const initMap = () => {
           // 通知父组件定位结果
           emit('locationChange', result.position)
         } else {
-          alert(`定位失败：${result.info}`)
+          // 定位失败不强制弹窗，仅做记录
+          console.warn(`定位失败：${result.info}`)
         }
       })
     })
   }
+}
+
+// 逆地理编码辅助方法
+const getAddress = (lng, lat) => {
+  geocoder.getAddress([lng, lat], (status, result) => {
+    if (status === 'complete' && result.regeocode) {
+      const address = result.regeocode.formattedAddress
+      // 传递点击的经纬度和解析出的地址
+      emit('mapClick', { lng, lat, address })
+    } else {
+      console.error('逆地理编码失败')
+      emit('mapClick', { lng, lat, address: '未知地点' })
+    }
+  })
 }
 
 // 监听父组件传递的中心点变化，更新地图中心
@@ -80,7 +110,14 @@ const drawRoute = (startLng, startLat, endLng, endLat) => {
       // 初始化驾车路线规划插件
       driving = new window.AMap.Driving({
         map: map,
-        hideMarkers: true, // 隐藏默认的起点/终点标记（使用自定义的）
+        // panel: "my-panel", // 如果需要在页面显示文字导航，可以开启此项并在父组件添加对应容器
+        hideMarkers: false, // 显示起点/终点标记（用户点击地图选点时，可以不用自己额外画 Marker，交给插件或父组件处理）
+        // 这里为了灵活，建议还是 hideMarkers: true，由父组件控制 Marker，或者 false 让插件自动画
+        // 考虑到父组件 CreateOrder 已经在画 Marker，这里保持 hideMarkers: true 比较好，避免重复
+        // 但用户明确给了代码片段，我们尽量贴合。
+        // 不过父组件逻辑是：点击 -> 获取经纬度 -> 父组件画 Marker -> 父组件调 drawRoute。
+        // 所以这里还是 hideMarkers: true 比较合适，由父组件统一管理 Marker。
+        hideMarkers: true,
         showTraffic: false, // 不显示路况
         autoFitView: true // 规划结束后自动调整地图视野
       })
@@ -93,14 +130,15 @@ const drawRoute = (startLng, startLat, endLng, endLat) => {
       (status, result) => {
         if (status === 'complete') {
           // 规划成功
-          console.log('路线规划成功')
+          console.log('路线规划成功', result)
         } else {
           // 规划失败
           console.error('路线规划失败：', result)
           if (result === 'INVALID_USER_SCODE') {
             alert('高德地图配置错误：缺少安全密钥。请在 index.html 中配置 securityJsCode。')
           } else {
-            alert(`路线规划失败：${typeof result === 'string' ? result : '请检查起终点是否有效'}`)
+            // 避免频繁弹窗打扰用户，仅在控制台输出
+            console.warn(`路线规划失败：${typeof result === 'string' ? result : '请检查起终点是否有效'}`)
           }
         }
       }

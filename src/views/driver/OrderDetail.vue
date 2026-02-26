@@ -191,42 +191,56 @@ onMounted(async () => {
   await fetchDetail()
   socket.emit('order:subscribe', { orderId })
   
-  // 模拟位置上报与ETA计算
-  let t = 0
-  timer = setInterval(() => {
-    t += 1
-    // 模拟位置移动
-    const baseLng = Number(orderDetail.value?.end_lng) || 116.404
-    const baseLat = Number(orderDetail.value?.end_lat) || 39.915
-    const lng = Number((baseLng + Math.sin(t / 10) * 0.005).toFixed(6))
-    const lat = Number((baseLat + Math.cos(t / 10) * 0.005).toFixed(6))
-    
-    // 仅在未完成且未取消时上报
-    if (['accepted', 'picked_up'].includes(orderDetail.value?.status)) {
-      socket.emit('location:update', { orderId, role: 'driver', lng, lat })
-      
-      // ETA计算
-      const now = Date.now()
-      if (now - lastEtaTs > 8000 && window.AMap) {
-        lastEtaTs = now
-        const targetLng = Number(isToStart.value ? orderDetail.value.start_lng : orderDetail.value.end_lng)
-        const targetLat = Number(isToStart.value ? orderDetail.value.start_lat : orderDetail.value.end_lat)
-        
-        const ensureCalc = () => {
-          if (!drivingCalc) drivingCalc = new window.AMap.Driving({ map: null })
-          drivingCalc.search([lng, lat], [targetLng, targetLat], (status, result) => {
-            if (status === 'complete' && result?.routes?.[0]) {
-              etaDistanceKm.value = (result.routes[0].distance / 1000).toFixed(2)
-              etaDurationMin.value = Math.ceil(result.routes[0].time / 60)
+  // 实时上报位置（使用浏览器真实定位）
+  // 注意：在PC端调试时位置可能不会变化
+  if (navigator.geolocation) {
+    const reportLocation = () => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { longitude, latitude } = position.coords
+          // 仅在未完成且未取消时上报
+          if (['accepted', 'picked_up'].includes(orderDetail.value?.status)) {
+            socket.emit('location:update', { 
+              orderId, 
+              role: 'driver', 
+              lng: longitude, 
+              lat: latitude 
+            })
+            
+            // 计算ETA（基于真实位置）
+            const now = Date.now()
+            if (now - lastEtaTs > 8000 && window.AMap) {
+              lastEtaTs = now
+              const targetLng = Number(isToStart.value ? orderDetail.value.start_lng : orderDetail.value.end_lng)
+              const targetLat = Number(isToStart.value ? orderDetail.value.start_lat : orderDetail.value.end_lat)
+              
+              const ensureCalc = () => {
+                if (!drivingCalc) drivingCalc = new window.AMap.Driving({ map: null })
+                drivingCalc.search([longitude, latitude], [targetLng, targetLat], (status, result) => {
+                  if (status === 'complete' && result?.routes?.[0]) {
+                    etaDistanceKm.value = (result.routes[0].distance / 1000).toFixed(2)
+                    etaDurationMin.value = Math.ceil(result.routes[0].time / 60)
+                  }
+                })
+              }
+              
+              if (!window.AMap.Driving) window.AMap.plugin('AMap.Driving', ensureCalc)
+              else ensureCalc()
             }
-          })
-        }
-        
-        if (!window.AMap.Driving) window.AMap.plugin('AMap.Driving', ensureCalc)
-        else ensureCalc()
-      }
+          }
+        },
+        (err) => {
+          console.warn('定位获取失败', err)
+        },
+        { enableHighAccuracy: true }
+      )
     }
-  }, 2000)
+
+    // 每5秒上报一次真实位置
+    timer = setInterval(reportLocation, 5000)
+    // 立即上报一次
+    reportLocation()
+  }
 })
 
 onUnmounted(() => {
