@@ -11,7 +11,25 @@ const publicRoutes = [
     meta: { title: '登录/注册' }
   },
   { path: '/404', name: '404', component: () => import('@/views/404.vue') },
-  { path: '/:pathMatch(.*)*', redirect: '/404' }
+  { path: '/:pathMatch(.*)*', redirect: '/404' },
+  {
+    path: '/passenger/settings',
+    name: 'PassengerSettings',
+    component: () => import('@/views/passenger/Settings.vue'),
+    meta: { title: '设置', requiresAuth: true }
+  },
+  {
+    path: '/driver/settings',
+    name: 'DriverSettings',
+    component: () => import('@/views/driver/Settings.vue'),
+    meta: { title: '设置', requiresAuth: true }
+  },
+  {
+    path: '/profile',
+    name: 'Profile',
+    component: () => import('@/views/common/Profile.vue'),
+    meta: { title: '个人信息', requiresAuth: true }
+  }
 ]
 
 const passengerRoutes = [

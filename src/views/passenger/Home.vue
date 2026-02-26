@@ -46,21 +46,30 @@ const handleLocationChange = (position) => {
         <div class="text placeholder">输入目的地...</div>
       </div>
 
-      <div class="quick-actions">
-        <div class="action-item" @click="router.push('/passenger/order/list')">
-          <div class="icon-box blue"><van-icon name="orders-o" /></div>
-          <span>行程</span>
+      <!-- 底部功能栏 (自定义样式，与司机端一致) -->
+      <div class="bottom-tabs">
+        <div class="tab-item" @click="router.push('/passenger/home')">
+          <div class="icon-box blue">
+            <van-icon name="wap-home-o" />
+          </div>
+          <span>首页</span>
         </div>
-        <div class="action-item">
-          <div class="icon-box orange"><van-icon name="star-o" /></div>
+        <div class="tab-item">
+          <div class="icon-box orange">
+            <van-icon name="star-o" />
+          </div>
           <span>收藏</span>
         </div>
-        <div class="action-item">
-          <div class="icon-box purple"><van-icon name="service-o" /></div>
+        <div class="tab-item">
+          <div class="icon-box purple">
+            <van-icon name="service-o" />
+          </div>
           <span>客服</span>
         </div>
-        <div class="action-item">
-          <div class="icon-box green"><van-icon name="setting-o" /></div>
+        <div class="tab-item" @click="router.push('/passenger/settings')">
+          <div class="icon-box green">
+            <van-icon name="setting-o" />
+          </div>
           <span>设置</span>
         </div>
       </div>
@@ -142,13 +151,13 @@ const handleLocationChange = (position) => {
   color: #999;
 }
 
-.quick-actions {
+.bottom-tabs {
   display: flex;
   justify-content: space-between;
   margin-top: 10px;
 }
 
-.action-item {
+.tab-item {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -168,7 +177,7 @@ const handleLocationChange = (position) => {
   font-size: 22px;
   transition: transform 0.1s;
 }
-.action-item:active .icon-box {
+.tab-item:active .icon-box {
   transform: scale(0.9);
 }
 

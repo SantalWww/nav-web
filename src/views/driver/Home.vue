@@ -77,7 +77,7 @@
           </div>
           <span>客服</span>
         </div>
-        <div class="tab-item">
+        <div class="tab-item" @click="router.push('/driver/settings')">
           <div class="icon-box green">
             <van-icon name="setting-o" />
           </div>

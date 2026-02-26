@@ -15,3 +15,8 @@ export const register = (username, password, role = 'passenger') => {
 export const getUserInfo = (userId) => {
   return request.get(`/user/info/${userId}`)
 }
+
+// 更新用户信息
+export const updateUserInfo = (data) => {
+  return request.post('/user/update', data)
+}

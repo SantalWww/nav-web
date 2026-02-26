@@ -10,6 +10,10 @@ import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import jwt from 'jsonwebtoken'
 
+import multer from 'multer'
+import path from 'path'
+import fs from 'fs'
+
 // 创建express实例
 const app = express()
 const PORT = process.env.PORT || 3000
@@ -18,6 +22,25 @@ const PORT = process.env.PORT || 3000
 app.use(cors())
 app.use(bodyParser.json())
 app.use(bodyParser.urlencoded({ extended: true }))
+// 静态资源服务（上传的文件）
+app.use('/uploads', express.static('uploads'))
+
+// ====================== Multer配置 ======================
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const uploadDir = 'uploads/'
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir)
+    }
+    cb(null, uploadDir)
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9)
+    const ext = path.extname(file.originalname) || '.jpg'
+    cb(null, file.fieldname + '-' + uniqueSuffix + ext)
+  }
+})
+const upload = multer({ storage: storage })
 
 // ====================== MySQL连接池配置 ======================
 const pool = mysql.createPool({
@@ -45,12 +68,37 @@ const testDBConnection = async () => {
 // 简易迁移：确保orders.status包含 picked_up
 const migrateSchema = async () => {
   try {
+    // 1. 迁移 orders 表
     const [rows] = await pool.query("SHOW COLUMNS FROM orders LIKE 'status'")
     const type = rows?.[0]?.Type || ''
     if (type && !type.includes('picked_up')) {
       await pool.query("ALTER TABLE orders MODIFY COLUMN status ENUM('pending','accepted','picked_up','finished','cancelled') NOT NULL DEFAULT 'pending'")
       console.log('🛠️ 已为 orders.status 增加 picked_up 枚举值')
     }
+
+    // 2. 迁移 users 表（确保 phone, plate, car_model 字段存在）
+    // 注意：mysql2的query可以直接执行ALTER TABLE ADD COLUMN IF NOT EXISTS（MySQL 8.0+支持）
+    // 如果是旧版本MySQL，可能需要先查是否存在再添加，这里为了兼容性，我们分开处理
+    const [userCols] = await pool.query("SHOW COLUMNS FROM users")
+    const userFields = userCols.map(c => c.Field)
+
+    if (!userFields.includes('phone')) {
+      await pool.query("ALTER TABLE users ADD COLUMN phone VARCHAR(20) DEFAULT NULL")
+      console.log('🛠️ 已为 users 表增加 phone 字段')
+    }
+    if (!userFields.includes('plate')) {
+      await pool.query("ALTER TABLE users ADD COLUMN plate VARCHAR(20) DEFAULT NULL")
+      console.log('🛠️ 已为 users 表增加 plate 字段')
+    }
+    if (!userFields.includes('car_model')) {
+      await pool.query("ALTER TABLE users ADD COLUMN car_model VARCHAR(50) DEFAULT NULL")
+      console.log('🛠️ 已为 users 表增加 car_model 字段')
+    }
+    if (!userFields.includes('avatar')) {
+      await pool.query("ALTER TABLE users ADD COLUMN avatar VARCHAR(255) DEFAULT NULL")
+      console.log('🛠️ 已为 users 表增加 avatar 字段')
+    }
+
   } catch (e) {
     console.warn('⚠️ 迁移检查失败（可忽略）：', e.message)
   }
@@ -110,6 +158,26 @@ app.get('/api/map/calc-fee', async (req, res) => {
   } catch (err) {
     console.error('费用计算接口报错：', err)
     res.json({ code: 500, msg: '费用计算失败，请重试', data: null })
+  }
+})
+
+// ====================== 上传接口 ======================
+app.post('/api/upload', auth, upload.single('file'), (req, res) => {
+  try {
+    if (!req.file) {
+      return res.json({ code: 400, msg: '未上传文件' })
+    }
+    // 返回相对路径，由前端拼接域名，方便部署
+    // 例如：/uploads/file-123456789.jpg
+    const fileUrl = `/uploads/${req.file.filename}`
+    res.json({
+      code: 200,
+      msg: '上传成功',
+      data: { url: fileUrl }
+    })
+  } catch (err) {
+    console.error('上传文件报错：', err)
+    res.json({ code: 500, msg: '上传失败' })
   }
 })
 
@@ -413,6 +481,102 @@ app.get('/api/driver/recommend', auth, async (req, res) => {
   } catch (err) {
     console.error('获取推荐订单报错：', err)
     res.json({ code: 500, msg: '获取推荐失败', data: null })
+  }
+})
+
+// 获取用户信息接口
+app.get('/api/user/info/:id', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    // 只能查自己的，或者有权限控制
+    if (Number(req.user.id) !== Number(id)) {
+      return res.json({ code: 403, msg: '无权访问' })
+    }
+
+    const [rows] = await pool.execute(
+      'SELECT id, username, role, phone, plate, car_model as carModel, avatar FROM users WHERE id = ?',
+      [id]
+    )
+
+    if (rows.length === 0) {
+      return res.json({ code: 404, msg: '用户不存在' })
+    }
+
+    res.json({
+      code: 200,
+      msg: '获取成功',
+      data: rows[0]
+    })
+  } catch (err) {
+    console.error('获取用户信息报错：', err)
+    res.json({ code: 500, msg: '获取失败', data: null })
+  }
+})
+
+// ====================== 用户相关接口 ======================
+app.post('/api/user/update', auth, async (req, res) => {
+  try {
+    const userId = req.user.id
+    const { username, phone, plate, carModel, avatar } = req.body
+
+    // 基础更新字段
+    let updates = []
+    let params = []
+
+    if (username) {
+      updates.push('username = ?')
+      params.push(username)
+    }
+
+    // 扩展字段更新（需确保数据库有这些字段）
+    if (phone !== undefined) {
+      updates.push('phone = ?')
+      params.push(phone)
+    }
+    if (plate !== undefined) {
+      updates.push('plate = ?')
+      params.push(plate)
+    }
+    if (carModel !== undefined) {
+      updates.push('car_model = ?')
+      params.push(carModel)
+    }
+    if (avatar !== undefined) {
+      updates.push('avatar = ?')
+      params.push(avatar)
+    }
+
+    if (updates.length === 0) {
+      return res.json({ code: 400, msg: '没有要更新的字段' })
+    }
+
+    params.push(userId)
+    const sql = `UPDATE users SET ${updates.join(', ')} WHERE id = ?`
+
+    try {
+      await pool.execute(sql, params)
+    } catch (e) {
+      // 如果字段不存在，尝试添加列（简单的自动迁移逻辑）
+      if (e.code === 'ER_BAD_FIELD_ERROR') {
+        console.log('⚠️ 检测到缺少字段，尝试自动添加...')
+        await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(20) DEFAULT NULL")
+        await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS plate VARCHAR(20) DEFAULT NULL")
+        await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS car_model VARCHAR(50) DEFAULT NULL")
+        await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar VARCHAR(255) DEFAULT NULL")
+        // 重试更新
+        await pool.execute(sql, params)
+      } else {
+        throw e
+      }
+    }
+
+    res.json({
+      code: 200,
+      msg: '更新成功'
+    })
+  } catch (err) {
+    console.error('更新用户信息报错：', err)
+    res.json({ code: 500, msg: '更新失败', data: null })
   }
 })
 
