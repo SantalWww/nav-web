@@ -124,7 +124,13 @@ const fetchList = async () => {
   try {
     loading.value = true
     const res = await getOrderList(userRole, userInfo.id)
-    orderList.value = res?.data || []
+    // 司机端"订单列表"只显示待接单(pending)的订单
+    // 其他状态(accepted, picked_up, finished, cancelled)在"我的行程"中查看
+    if (res?.data) {
+      orderList.value = res.data.filter(item => item.status === 'pending')
+    } else {
+      orderList.value = []
+    }
     subscribeRooms()
     socket.off('order:status', onStatus)
     socket.on('order:status', onStatus)

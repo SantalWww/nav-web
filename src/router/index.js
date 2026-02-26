@@ -60,7 +60,13 @@ const driverRoutes = [
     path: '/driver/order/list',
     name: 'DriverOrderList',
     component: () => import('@/views/driver/OrderList.vue'),
-    meta: { title: '我的订单', requiresAuth: true, role: 'driver' }
+    meta: { title: '接单大厅', requiresAuth: true, role: 'driver' }
+  },
+  {
+    path: '/driver/history',
+    name: 'DriverHistory',
+    component: () => import('@/views/driver/DriverHistory.vue'),
+    meta: { title: '我的行程', requiresAuth: true, role: 'driver' }
   }
 ]
 

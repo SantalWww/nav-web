@@ -61,8 +61,10 @@
       </div>
 
       <!-- 底部操作区 -->
-      <div class="action-area" v-if="showCancelBtn">
+      <div class="action-area">
+        <!-- 待接单/接单中：取消订单 -->
         <van-button
+          v-if="showCancelBtn"
           block
           round
           color="#ff5252"
@@ -71,6 +73,17 @@
           @click="handleCancel"
         >
           取消订单
+        </van-button>
+        
+        <!-- 已完成：返回首页 -->
+        <van-button
+          v-if="orderDetail?.status === 'finished'"
+          block
+          round
+          plain
+          @click="router.push('/passenger/home')"
+        >
+          返回首页
         </van-button>
       </div>
     </div>

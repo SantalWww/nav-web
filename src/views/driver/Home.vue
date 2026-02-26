@@ -56,6 +56,34 @@
         <van-icon name="coffee-o" size="48" color="#ccc" />
         <p>开启听单，开始接单赚钱</p>
       </div>
+
+      <!-- 底部功能栏 (自定义样式，与乘客端一致) -->
+      <div class="bottom-tabs">
+        <div class="tab-item" @click="router.push('/driver/history')">
+          <div class="icon-box blue">
+            <van-icon name="todo-list-o" />
+          </div>
+          <span>行程</span>
+        </div>
+        <div class="tab-item">
+          <div class="icon-box orange">
+            <van-icon name="star-o" />
+          </div>
+          <span>收藏</span>
+        </div>
+        <div class="tab-item">
+          <div class="icon-box purple">
+            <van-icon name="service-o" />
+          </div>
+          <span>客服</span>
+        </div>
+        <div class="tab-item">
+          <div class="icon-box green">
+            <van-icon name="setting-o" />
+          </div>
+          <span>设置</span>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -89,11 +117,11 @@ const fetchData = async () => {
       getDriverStats(),
       getDriverRecommend()
     ])
-    
+
     if (statsRes.code === 200) {
       stats.value = statsRes.data
     }
-    
+
     if (recRes.code === 200) {
       recommendOrder.value = recRes.data
     }
@@ -259,5 +287,52 @@ onMounted(() => {
   gap: 10px;
   color: #999;
   font-size: 14px;
+}
+
+.bottom-tabs {
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.tab-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #666;
+}
+
+.icon-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  transition: transform 0.2s;
+}
+.icon-box:active {
+  transform: scale(0.95);
+}
+
+.icon-box.blue {
+  background: #e8f3ff;
+  color: #1989fa;
+}
+.icon-box.orange {
+  background: #fff7e6;
+  color: #ff976a;
+}
+.icon-box.purple {
+  background: #f2f3ff;
+  color: #7232dd;
+}
+.icon-box.green {
+  background: #e8ffea;
+  color: #00b578;
 }
 </style>
