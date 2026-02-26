@@ -97,12 +97,17 @@ const userInfo = userStore.userInfo
 // 地图相关状态
 const driverLng = ref(null)
 const driverLat = ref(null)
-const centerLng = computed(() => Number(driverLng.value ?? orderDetail.value?.end_lng) || 116.404)
-const centerLat = computed(() => Number(driverLat.value ?? orderDetail.value?.end_lat) || 39.915)
+const centerLng = computed(() => {
+  // 如果司机已接单且有司机位置，但这里乘客端不需要以司机为中心
+  // 需求：乘客端始终以自己为中心（或行程为中心）
+  // 这里逻辑可以简化：如果有行程，以起点为中心，或者保持默认
+  return Number(orderDetail.value?.start_lng) || 116.404
+})
+const centerLat = computed(() => {
+  return Number(orderDetail.value?.start_lat) || 39.915
+})
 let mapInstance = null
 let driverMarker = null
-let pathLine = null
-const pathCoords = []
 let startMarker = null
 let endMarker = null
 let driving = null
@@ -120,6 +125,13 @@ const statusText = {
 }
 
 const showCancelBtn = computed(() => {
+  // 只有 pending (等待接单) 状态下可以取消
+  // accepted (司机已接单) 状态下，虽然技术上可以取消，但根据新需求"司机点击上车后不能取消"
+  // 这里其实是"司机接单后"是否能取消？
+  // 用户描述："司机点击乘客上车后，乘客不能再点击取消订单了" -> 这意味着 picked_up 不能取消
+  // 之前的逻辑是 pending 和 accepted 都可以取消，这符合新需求（picked_up 不在其中）
+  // 但为了防止误操作，或者如果业务要求接单后也不能取消，需要改这里
+  // 暂时保持 pending 和 accepted 可取消
   return orderDetail.value && ['pending', 'accepted'].includes(orderDetail.value.status)
 })
 
@@ -165,6 +177,30 @@ const drawMarkersAndRoute = () => {
 const handleMapLoaded = (m) => {
   mapInstance = m
   drawMarkersAndRoute()
+}
+
+// 补充一个更新司机图标的方法，确保在地图加载后也能被调用
+const updateDriverMarker = () => {
+  if (!mapInstance || !window.AMap || !driverLng.value) return
+  const pos = [driverLng.value, driverLat.value]
+
+  if (!driverMarker) {
+    // 使用本地图片作为司机小车图标
+    driverMarker = new window.AMap.Marker({
+      position: pos,
+      map: mapInstance,
+      icon: new window.AMap.Icon({
+        size: new window.AMap.Size(40, 40),
+        image: '/carIcon/taxi-1.png',
+        imageSize: new window.AMap.Size(40, 40)
+      }),
+      offset: new window.AMap.Pixel(-20, -20),
+      zIndex: 200
+    })
+  } else {
+    driverMarker.setPosition(pos)
+    driverMarker.show()
+  }
 }
 
 // 保持原有的ETA计算与Socket逻辑
@@ -226,34 +262,12 @@ onMounted(async () => {
     if (String(p.orderId) === String(orderId)) {
       driverLng.value = p.lng
       driverLat.value = p.lat
-      // 更新司机Marker与路径绘制...（保持原有逻辑）
+
+      // 更新司机小车图标
       if (mapInstance && window.AMap) {
-        const pos = [p.lng, p.lat]
-        if (!driverMarker) {
-          driverMarker = new window.AMap.Marker({
-            position: pos,
-            map: mapInstance,
-            icon: new window.AMap.Icon({
-              size: new window.AMap.Size(30, 30),
-              image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_bs.png'
-            })
-          })
-        } else {
-          driverMarker.setPosition(pos)
-        }
-        pathCoords.push(pos)
-        if (!pathLine) {
-          pathLine = new window.AMap.Polyline({
-            map: mapInstance,
-            path: pathCoords,
-            strokeColor: '#409eff',
-            strokeWeight: 4
-          })
-        } else {
-          pathLine.setPath(pathCoords)
-        }
-        mapInstance.setCenter(pos)
+        updateDriverMarker()
       }
+
       calcEtaFromDriver(p.lng, p.lat)
     }
   })

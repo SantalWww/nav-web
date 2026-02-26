@@ -213,8 +213,8 @@ const updateDriverToPassengerRoute = (driverLng, driverLat) => {
   if (window.driverPosMarker) {
     window.driverPosMarker.setPosition([driverLng, driverLat])
     window.driverPosMarker.show()
-    // 可选：让地图中心跟随司机移动
-    // if (mapInstance) mapInstance.setCenter([driverLng, driverLat])
+    // 强制地图中心跟随司机移动（保持司机视角）
+    if (mapInstance) mapInstance.setCenter([driverLng, driverLat])
   }
 
   // 2. 仅在首次获取位置时规划路线
@@ -243,6 +243,13 @@ const fetchDetail = async () => {
 }
 
 const handlePickup = async () => {
+  // 校验距离
+  const dist = Number(etaDistanceKm.value) * 1000 // 转换为米
+  if (isNaN(dist) || dist > 100) {
+    showToast('距离乘客太远，请到达上车点附近再操作')
+    return
+  }
+
   const res = await pickupOrder(orderId, orderDetail.value.driver_id)
   if (res?.code === 200) {
     orderDetail.value.status = 'picked_up'
