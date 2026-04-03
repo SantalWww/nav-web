@@ -18,3 +18,17 @@ export const calcFee = (startLng, startLat, endLng, endLat) => {
 export const getUserLocation = (userId) => {
   return request.get(`/map/location/${userId}`)
 }
+
+// 获取输入建议 (InputTips)
+export const getInputTips = (keywords, city = '全国', location = '') => {
+  return request.get('/map/inputtips', {
+    params: { keywords, city, location }
+  })
+}
+
+// POI 搜索 (POI Search)
+export const searchPOI = (keywords, city = '全国') => {
+  return request.get('/map/poisearch', {
+    params: { keywords, city }
+  })
+}

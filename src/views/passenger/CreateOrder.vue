@@ -158,21 +158,23 @@ const createStartMarker = () => {
 const handleCalcFee = async () => {
   if (!orderForm.value.end.trim() || !orderForm.value.startLng) return
 
-  // 1. 地址转经纬度
-  const res = await geocode(orderForm.value.end)
-  if (res.code !== 200) return
+  // 1. 地址转经纬度 (如果已经有经纬度了，说明是选中的建议，直接跳过解析)
+  if (!orderForm.value.endLng) {
+    const res = await geocode(orderForm.value.end)
+    if (res.code !== 200) return
 
-  const lngLat = res.data
-  orderForm.value.endLng = lngLat.lng
-  orderForm.value.endLat = lngLat.lat
+    const lngLat = res.data
+    orderForm.value.endLng = lngLat.lng
+    orderForm.value.endLat = lngLat.lat
+  }
 
   // 2. 规划路线并计算费用（统一调用 drawRoute，减少重复 search）
   if (mapContainerRef.value) {
     mapContainerRef.value.drawRoute(
       orderForm.value.startLng,
       orderForm.value.startLat,
-      lngLat.lng,
-      lngLat.lat,
+      orderForm.value.endLng,
+      orderForm.value.endLat,
       (route) => {
         // 直接从路线结果获取距离并计算费用
         const distanceInKm = route.distance / 1000
@@ -185,15 +187,24 @@ const handleCalcFee = async () => {
   if (mapInstance) {
     if (markers.value.end) mapInstance.remove(markers.value.end)
     markers.value.end = new window.AMap.Marker({
-      position: [lngLat.lng, lngLat.lat],
+      position: [orderForm.value.endLng, orderForm.value.endLat],
       map: mapInstance,
       icon: new window.AMap.Icon({
         size: new window.AMap.Size(30, 30),
         image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
       })
     })
-    mapInstance.setCenter([lngLat.lng, lngLat.lat])
+    mapInstance.setCenter([orderForm.value.endLng, orderForm.value.endLat])
   }
+}
+
+// 7.1 跳转到搜索目的地页面
+const goToSearch = () => {
+  if (orderForm.value.startLng && orderForm.value.startLat) {
+    const locStr = `${orderForm.value.startLng},${orderForm.value.startLat}`
+    sessionStorage.setItem('current_origin', locStr)
+  }
+  router.push('/passenger/search-destination')
 }
 
 // 8. 提交订单（调用真实创建订单接口）
@@ -309,6 +320,26 @@ onMounted(() => {
   if (!userStore.isLogin) {
     showToast('请先登录')
     router.push('/login')
+    return
+  }
+
+  // 检查是否有从搜索页返回的数据
+  const selectedDestination = sessionStorage.getItem('selected_destination')
+  if (selectedDestination) {
+    const data = JSON.parse(selectedDestination)
+    orderForm.value.end = data.name
+    if (data.location) {
+      const [lng, lat] = data.location.split(',').map(Number)
+      orderForm.value.endLng = lng
+      orderForm.value.endLat = lat
+    }
+    // 使用完立即清除，防止页面刷新再次触发
+    sessionStorage.removeItem('selected_destination')
+
+    // 延迟一会执行，确保地图组件已就绪
+    setTimeout(() => {
+      handleCalcFee()
+    }, 500)
   }
 })
 </script>
@@ -331,7 +362,7 @@ onMounted(() => {
 
     <!-- 表单区域 -->
     <div class="form-area">
-      <van-cell-group>
+      <van-cell-group inset>
         <!-- 起点（真实定位） -->
         <van-cell
           title="起点"
@@ -339,19 +370,18 @@ onMounted(() => {
           is-link
           @click="initUserLocation()"
         />
-        <!-- 终点输入 -->
-        <van-field
-          v-model="orderForm.end"
-          label="终点"
-          placeholder="请输入目的地（如：王府井）"
-          @blur="handleCalcFee"
-          @input="() => (orderForm.fee = 0)"
-          :disabled="loading"
+        <!-- 终点输入（点击跳转） -->
+        <van-cell
+          title="终点"
+          :value="orderForm.end || '你要去哪儿？'"
+          is-link
+          @click="goToSearch"
+          :value-class="orderForm.end ? 'address-value' : 'placeholder-value'"
         />
         <!-- 预估费用 -->
         <van-cell
           title="预估费用"
-          :value="orderForm.fee > 0 ? `${orderForm.fee}元` : '请输入终点并解析'"
+          :value="orderForm.fee > 0 ? `${orderForm.fee}元` : '请选择目的地'"
         />
       </van-cell-group>
     </div>
@@ -391,13 +421,24 @@ onMounted(() => {
 
 /* 表单区域样式 */
 .form-area {
-  padding: 16px;
-  background-color: #fff;
+  padding: 16px 0;
+  background-color: transparent;
+  position: relative;
+  z-index: 100;
+}
+
+.address-value {
+  color: #323233 !important;
+  font-weight: 500;
+}
+
+.placeholder-value {
+  color: #969799 !important;
 }
 
 /* 按钮区域样式 */
 .btn-area {
-  padding: 20px 16px;
+  padding: 10px 16px 20px;
   background-color: #fff;
 }
 

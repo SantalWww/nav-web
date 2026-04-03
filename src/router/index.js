@@ -52,6 +52,12 @@ const passengerRoutes = [
     meta: { title: '创建订单', requiresAuth: true, role: 'passenger' }
   },
   {
+    path: '/passenger/search-destination',
+    name: 'SearchDestination',
+    component: () => import('@/views/passenger/SearchDestination.vue'),
+    meta: { title: '搜索目的地', requiresAuth: true, role: 'passenger' }
+  },
+  {
     path: '/passenger/order/detail/:id',
     name: 'PassengerOrderDetail',
     component: () => import('@/views/passenger/OrderDetail.vue'),

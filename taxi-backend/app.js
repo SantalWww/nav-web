@@ -121,6 +121,65 @@ const auth = (req, res, next) => {
 }
 
 // ====================== 地图相关接口 ======================
+app.get('/api/map/inputtips', async (req, res) => {
+  try {
+    const { keywords, city, location } = req.query
+    if (!keywords) return res.json({ code: 400, msg: '请输入关键字' })
+
+    const key = process.env.AMAP_WEB_SERVICE_KEY
+
+    // 构造请求 URL，增加 location 参数实现就近优先
+    let url = `https://restapi.amap.com/v3/assistant/inputtips?key=${key}&keywords=${encodeURIComponent(keywords)}&city=${encodeURIComponent(city || '全国')}&datatype=all`
+
+    if (location) {
+      url += `&location=${encodeURIComponent(location)}`
+    }
+
+    const response = await fetch(url)
+    const data = await response.json()
+
+    if (data.status === '1') {
+      res.json({
+        code: 200,
+        msg: '获取建议成功',
+        data: data.tips || []
+      })
+    } else {
+      res.json({ code: 400, msg: data.info || '获取建议失败' })
+    }
+  } catch (err) {
+    console.error('输入建议接口报错：', err)
+    res.json({ code: 500, msg: '服务异常', data: [] })
+  }
+})
+
+app.get('/api/map/poisearch', async (req, res) => {
+  try {
+    const { keywords, city } = req.query
+    if (!keywords) return res.json({ code: 400, msg: '请输入关键字' })
+
+    const key = process.env.AMAP_WEB_SERVICE_KEY
+    // 使用 V5 版本关键字搜索接口
+    const url = `https://restapi.amap.com/v5/place/text?key=${key}&keywords=${encodeURIComponent(keywords)}&region=${encodeURIComponent(city || '全国')}`
+
+    const response = await fetch(url)
+    const data = await response.json()
+
+    if (data.status === '1') {
+      res.json({
+        code: 200,
+        msg: '搜索成功',
+        data: data.pois || []
+      })
+    } else {
+      res.json({ code: 400, msg: data.info || '搜索失败' })
+    }
+  } catch (err) {
+    console.error('POI搜索接口报错：', err)
+    res.json({ code: 500, msg: '服务异常', data: [] })
+  }
+})
+
 app.get('/api/map/geocode', async (req, res) => {
   try {
     const { address } = req.query
@@ -292,8 +351,8 @@ app.get('/api/order/detail/:id', auth, async (req, res) => {
     // 联查司机和乘客信息
     // 强制使用最清晰的字段选择，避免任何可能的冲突
     const query = `
-      SELECT 
-        o.id, o.user_id, o.driver_id, o.role, o.start, o.start_lng, o.start_lat, 
+      SELECT
+        o.id, o.user_id, o.driver_id, o.role, o.start, o.start_lng, o.start_lat,
         o.end, o.end_lng, o.end_lat, o.fee, o.status, o.create_time,
         u_driver.username AS driver_name,
         u_driver.phone AS driver_phone,
@@ -706,7 +765,7 @@ app.get('/api/map/calc-fee', async (req, res) => {
 
     // 转换为公里
     const distanceKm = distance / 1000
-    
+
     // 按照每公里 2 元计算，并增加一个基础起步价（如 10 元）
     // 或者完全按照用户要求的每公里 2 元
     const fee = Math.max(5, Math.round(distanceKm * 2)) // 最低 5 元
@@ -827,7 +886,7 @@ io.on('connection', (socket) => {
   socket.on('chat:send', (data) => {
     const { orderId } = data
     if (!orderId) return
-    
+
     // 广播给房间内的所有人
     io.to(`order:${orderId}`).emit('chat:message', {
       ...data,
