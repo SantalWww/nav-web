@@ -43,7 +43,9 @@
               <van-icon name="phone-o" /> 电话
             </a>
           </div>
-          <div class="action-btn"><van-icon name="chat-o" /> 消息</div>
+          <div class="action-btn" @click="router.push(`/chat/${orderId}`)">
+            <van-icon name="chat-o" /> 消息
+          </div>
         </div>
       </div>
 

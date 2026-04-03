@@ -29,6 +29,12 @@ const publicRoutes = [
     name: 'Profile',
     component: () => import('@/views/common/Profile.vue'),
     meta: { title: '个人信息', requiresAuth: true }
+  },
+  {
+    path: '/chat/:orderId',
+    name: 'Chat',
+    component: () => import('@/views/common/Chat.vue'),
+    meta: { title: '联系对话', requiresAuth: true }
   }
 ]
 

@@ -766,6 +766,18 @@ io.on('connection', (socket) => {
       console.error('simulate:path 处理失败:', error)
     }
   })
+
+  // 聊天消息处理
+  socket.on('chat:send', (data) => {
+    const { orderId } = data
+    if (!orderId) return
+    
+    // 广播给房间内的所有人
+    io.to(`order:${orderId}`).emit('chat:message', {
+      ...data,
+      timestamp: Date.now()
+    })
+  })
 })
 
 testDBConnection().then(async () => {
