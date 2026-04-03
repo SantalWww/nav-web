@@ -99,7 +99,7 @@ watch([() => props.centerLng, () => props.centerLat], ([lng, lat]) => {
 let driving = null
 
 // 绘制路线方法（暴露给父组件）
-const drawRoute = (startLng, startLat, endLng, endLat) => {
+const drawRoute = (startLng, startLat, endLng, endLat, callback) => {
   if (!map) return
 
   window.AMap.plugin('AMap.Driving', () => {
@@ -110,13 +110,6 @@ const drawRoute = (startLng, startLat, endLng, endLat) => {
       // 初始化驾车路线规划插件
       driving = new window.AMap.Driving({
         map: map,
-        // panel: "my-panel", // 如果需要在页面显示文字导航，可以开启此项并在父组件添加对应容器
-        hideMarkers: false, // 显示起点/终点标记（用户点击地图选点时，可以不用自己额外画 Marker，交给插件或父组件处理）
-        // 这里为了灵活，建议还是 hideMarkers: true，由父组件控制 Marker，或者 false 让插件自动画
-        // 考虑到父组件 CreateOrder 已经在画 Marker，这里保持 hideMarkers: true 比较好，避免重复
-        // 但用户明确给了代码片段，我们尽量贴合。
-        // 不过父组件逻辑是：点击 -> 获取经纬度 -> 父组件画 Marker -> 父组件调 drawRoute。
-        // 所以这里还是 hideMarkers: true 比较合适，由父组件统一管理 Marker。
         hideMarkers: true,
         showTraffic: false, // 不显示路况
         autoFitView: true // 规划结束后自动调整地图视野
@@ -128,18 +121,11 @@ const drawRoute = (startLng, startLat, endLng, endLat) => {
       new window.AMap.LngLat(startLng, startLat),
       new window.AMap.LngLat(endLng, endLat),
       (status, result) => {
-        if (status === 'complete') {
+        if (status === 'complete' && result.routes && result.routes.length > 0) {
           // 规划成功
-          console.log('路线规划成功', result)
+          if (callback) callback(result.routes[0])
         } else {
-          // 规划失败
           console.error('路线规划失败：', result)
-          if (result === 'INVALID_USER_SCODE') {
-            alert('高德地图配置错误：缺少安全密钥。请在 index.html 中配置 securityJsCode。')
-          } else {
-            // 避免频繁弹窗打扰用户，仅在控制台输出
-            console.warn(`路线规划失败：${typeof result === 'string' ? result : '请检查起终点是否有效'}`)
-          }
         }
       }
     )

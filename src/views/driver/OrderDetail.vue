@@ -138,7 +138,6 @@ let timer = null
 let mapInstance = null
 let startMarker = null
 let endMarker = null
-let driving = null
 let drivingCalc = null
 let lastEtaTs = 0
 const etaDistanceKm = ref(null)
@@ -156,6 +155,10 @@ let currentPathIndex = 0
 // 地图绘制逻辑
 const drawMarkersAndRoute = () => {
   if (!mapInstance || !window.AMap || !orderDetail.value) return
+
+  // 【新增】确保司机 Marker 存在
+  ensureDriverMarkerExists()
+
   const sLng = Number(orderDetail.value.start_lng)
   const sLat = Number(orderDetail.value.start_lat)
   const eLng = Number(orderDetail.value.end_lng)
@@ -188,7 +191,7 @@ const drawMarkersAndRoute = () => {
   // 这里的 drawRoute 调用由 updateDriverToPassengerRoute 负责
   if (orderDetail.value.status === 'accepted') {
     // 初始先不画全程路线，等待获取到司机位置后再画
-    if (driving) driving.clear()
+    // (注：路线清除逻辑在 updateDriverToPassengerRoute 的 mapContainerRef.value.drawRoute 中自动处理)
 
     // 只显示乘客上车点（作为红标目的地）
     if (startMarker) {
@@ -204,16 +207,22 @@ const drawMarkersAndRoute = () => {
     return
   }
 
-  // 行程中（picked_up）：蓝标=乘客上车点（已过），红标=乘客终点
-  // 此时实际上起点应该是司机当前位置（蓝色），终点是乘客终点（红色）
-  // 但为了保留原始路线信息，我们这里恢复默认显示
-  if (startMarker) {
-    startMarker.setIcon(new window.AMap.Icon({
-      size: new window.AMap.Size(24, 24),
-      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
-    }))
+  // 行程中（picked_up）：乘客已上车，隐藏乘客上车点 Marker（蓝标），只显示乘客终点 Marker（红标）
+  // 此时司机图标（蓝标/小车）代表了双方的位置
+  if (orderDetail.value.status === 'picked_up') {
+    if (startMarker) startMarker.hide()
+    if (endMarker) endMarker.show()
+  } else {
+    // 其他状态（如完成或默认显示）：恢复默认显示
+    if (startMarker) {
+      startMarker.show()
+      startMarker.setIcon(new window.AMap.Icon({
+        size: new window.AMap.Size(24, 24),
+        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
+      }))
+    }
+    if (endMarker) endMarker.show()
   }
-  if (endMarker) endMarker.show()
 
   // 其他状态（如行程中），画全程路线（起点->终点）
   if (mapContainerRef.value) {
@@ -230,21 +239,8 @@ const updateDriverToPassengerRoute = (driverLng, driverLat) => {
   const passengerStartLng = Number(orderDetail.value.start_lng)
   const passengerStartLat = Number(orderDetail.value.start_lat)
 
-  // 1. 更新司机当前位置 Marker（蓝标）
-  // 为了简单，我们这里动态创建一个专门的司机 Marker
-  // 注意：需要将 marker 实例挂载到组件外或作为全局变量，防止每次函数调用都重新创建
-  if (!window.driverPosMarker) {
-    if (mapInstance) {
-      window.driverPosMarker = new window.AMap.Marker({
-        map: mapInstance,
-        icon: new window.AMap.Icon({
-          size: new window.AMap.Size(24, 24),
-          image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
-        }),
-        zIndex: 200 // 确保显示在路线上方
-      })
-    }
-  }
+  // 1. 确保司机 Marker 存在并更新位置
+  ensureDriverMarkerExists()
 
   // 确保 marker 存在且地图实例也存在
   if (window.driverPosMarker) {
@@ -265,6 +261,7 @@ const updateDriverToPassengerRoute = (driverLng, driverLat) => {
 
 const handleMapLoaded = (m) => {
   mapInstance = m
+  ensureDriverMarkerExists()
   drawMarkersAndRoute()
 }
 
@@ -525,36 +522,52 @@ const stopSimulation = (isAuto = false) => {
 
 // 确保司机标记存在
 const ensureDriverMarkerExists = () => {
-  if (!window.driverPosMarker && mapInstance && window.AMap) {
-    let initialLng, initialLat
+  if (!mapInstance || !window.AMap || !orderDetail.value) return
 
-    if (orderDetail.value?.status === 'accepted') {
-      // 已接单状态：在乘客起点附近创建标记
-      initialLng = Number(orderDetail.value.start_lng) + (Math.random() - 0.5) * 0.01
-      initialLat = Number(orderDetail.value.start_lat) + (Math.random() - 0.5) * 0.01
-    } else if (orderDetail.value?.status === 'picked_up') {
-      // 行程中状态：在乘客起点创建标记
-      initialLng = Number(orderDetail.value.start_lng)
-      initialLat = Number(orderDetail.value.start_lat)
-    } else {
-      // 其他状态：使用订单终点
-      initialLng = Number(orderDetail.value?.end_lng) || 116.404
-      initialLat = Number(orderDetail.value?.end_lat) || 39.915
-    }
-
+  // 如果已经存在 Marker，但它没有在当前地图实例上，先移除它（防止跨页面残留）
+  if (window.driverPosMarker) {
     try {
-      window.driverPosMarker = new window.AMap.Marker({
-        map: mapInstance,
-        position: [initialLng, initialLat],
-        icon: new window.AMap.Icon({
-          size: new window.AMap.Size(24, 24),
-          image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
-        }),
-        zIndex: 200
-      })
-    } catch (error) { // eslint-disable-line no-unused-vars
-      // 静默处理错误
+      // 检查 marker 是否在地图上，如果不在或者需要更新位置，这里可以处理
+      if (window.driverPosMarker.getMap() !== mapInstance) {
+        window.driverPosMarker.setMap(mapInstance)
+      }
+      return // 已经存在且已关联地图，直接返回
+    } catch {
+      window.driverPosMarker = null
     }
+  }
+
+  let initialLng, initialLat
+
+  if (orderDetail.value?.status === 'accepted') {
+    // 已接单状态：在乘客起点附近创建标记（作为初始位置）
+    // 优先尝试从 orderDetail 中获取（如果后端存了司机位置的话，目前看起来没存，所以用随机偏移模拟）
+    initialLng = Number(orderDetail.value.start_lng) + (Math.random() - 0.5) * 0.01
+    initialLat = Number(orderDetail.value.start_lat) + (Math.random() - 0.5) * 0.01
+  } else if (orderDetail.value?.status === 'picked_up') {
+    // 行程中状态：在乘客起点创建标记
+    initialLng = Number(orderDetail.value.start_lng)
+    initialLat = Number(orderDetail.value.start_lat)
+  } else {
+    // 其他状态：使用订单终点
+    initialLng = Number(orderDetail.value?.end_lng) || 116.404
+    initialLat = Number(orderDetail.value?.end_lat) || 39.915
+  }
+
+  try {
+    window.driverPosMarker = new window.AMap.Marker({
+      map: mapInstance,
+      position: [initialLng, initialLat],
+      icon: new window.AMap.Icon({
+        size: new window.AMap.Size(24, 24),
+        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
+      }),
+      zIndex: 200,
+      offset: new window.AMap.Pixel(-12, -12) // 居中
+    })
+    console.log('Driver marker created at:', initialLng, initialLat)
+  } catch (error) {
+    console.error('Failed to create driver marker:', error)
   }
 }
 
@@ -639,6 +652,7 @@ const fetchDetail = async () => {
   const res = await getOrderDetail(orderId)
   if (res?.code === 200) {
     orderDetail.value = res.data
+    ensureDriverMarkerExists()
     drawMarkersAndRoute()
   } else {
     showToast('订单不存在')
@@ -679,6 +693,15 @@ const handleCancelDriver = async () => {
 onMounted(async () => {
   await fetchDetail()
   socket.emit('order:subscribe', { orderId })
+
+  // 监听订单状态变化（例如乘客取消订单或系统状态更新）
+  socket.on('order:status', (p) => {
+    if (String(p.orderId) === String(orderId)) {
+      orderDetail.value.status = p.status
+      // 状态变化后重新绘制/更新 Marker 状态（例如隐藏已上车的起点标记）
+      drawMarkersAndRoute()
+    }
+  })
 
   // 实时上报位置（使用浏览器真实定位）
     // 注意：在PC端调试时位置可能不会变化

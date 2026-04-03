@@ -209,10 +209,28 @@ app.post('/api/order/create', auth, async (req, res) => {
 
     const [result] = await pool.execute(query, params)
 
+    const newOrder = {
+      id: result.insertId,
+      user_id: userId,
+      role: orderRole,
+      start,
+      start_lng: sLng,
+      start_lat: sLat,
+      end,
+      end_lng: eLng,
+      end_lat: eLat,
+      fee: orderFee,
+      status: 'pending',
+      create_time: new Date()
+    }
+
+    // 广播给所有司机：有新订单了
+    io.emit('order:new', newOrder)
+
     res.json({
       code: 200,
       msg: '订单创建成功',
-      data: { id: result.insertId }
+      data: newOrder
     })
   } catch (err) {
     console.error('创建订单报错：', err)
@@ -665,6 +683,44 @@ app.post('/api/user/register', async (req, res) => {
   } catch (err) {
     console.error('用户注册报错：', err)
     res.json({ code: 500, msg: '注册失败，请重试', data: null })
+  }
+})
+
+app.get('/api/map/calc-fee', async (req, res) => {
+  try {
+    const { startLng, startLat, endLng, endLat } = req.query
+    if (!startLng || !startLat || !endLng || !endLat) {
+      return res.json({ code: 400, msg: '参数不完整' })
+    }
+
+    // 使用球面距离公式简单计算直线距离（单位：米）
+    // 实际项目中应调用高德地图路径规划接口获取真实行驶距离
+    const R = 6371000 // 地球半径
+    const dLat = (endLat - startLat) * Math.PI / 180
+    const dLng = (endLng - startLng) * Math.PI / 180
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(startLat * Math.PI / 180) * Math.cos(endLat * Math.PI / 180) *
+              Math.sin(dLng / 2) * Math.sin(dLng / 2)
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    const distance = R * c
+
+    // 转换为公里
+    const distanceKm = distance / 1000
+    
+    // 按照每公里 2 元计算，并增加一个基础起步价（如 10 元）
+    // 或者完全按照用户要求的每公里 2 元
+    const fee = Math.max(5, Math.round(distanceKm * 2)) // 最低 5 元
+
+    res.json({
+      code: 200,
+      msg: '计算成功',
+      data: {
+        distance: distance.toFixed(0),
+        fee: fee.toFixed(2)
+      }
+    })
+  } catch (err) {
+    res.json({ code: 500, msg: '计算失败' })
   }
 })
 

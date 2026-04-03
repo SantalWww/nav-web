@@ -91,9 +91,10 @@
 <script setup>
 import MapContainer from '@/components/MapContainer.vue'
 import { useRouter } from 'vue-router'
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { getDriverStats, getDriverRecommend } from '@/api/order'
 import { useUserStore } from '@/stores/modules/user'
+import socket from '@/utils/socket'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -105,6 +106,15 @@ const stats = ref({
   serviceScore: 4.9
 })
 const recommendOrder = ref(null)
+
+// 监听新订单
+const handleNewOrder = (order) => {
+  console.log('收到实时新订单:', order)
+  // 如果司机在线，则显示新订单
+  if (isOnline.value) {
+    recommendOrder.value = order
+  }
+}
 
 const handleMapLoaded = (mapInstance) => {
   console.log('地图加载完成', mapInstance)
@@ -135,6 +145,13 @@ const fetchData = async () => {
 
 onMounted(() => {
   fetchData()
+  // 开启 Socket 监听新订单
+  socket.on('order:new', handleNewOrder)
+})
+
+onUnmounted(() => {
+  // 销毁监听
+  socket.off('order:new', handleNewOrder)
 })
 </script>
 

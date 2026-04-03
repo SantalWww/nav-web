@@ -183,6 +183,11 @@ const drawMarkersAndRoute = () => {
     })
   })
 
+  // 行程中（picked_up）：乘客已上车，隐藏乘客起点 Marker，只显示终点和司机图标
+  if (orderDetail.value.status === 'picked_up') {
+    if (startMarker) startMarker.hide()
+  }
+
   endMarker = new window.AMap.Marker({
     position: [eLng, eLat],
     map: mapInstance,
@@ -283,6 +288,8 @@ onMounted(async () => {
   socket.on('order:status', (p) => {
     if (String(p.orderId) === String(orderId)) {
       orderDetail.value.status = p.status
+      // 状态变化后重新绘制/更新 Marker 状态（例如隐藏已上车的起点标记）
+      drawMarkersAndRoute()
     }
   })
 

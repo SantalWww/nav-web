@@ -8,7 +8,7 @@ import MapContainer from '@/components/MapContainer.vue'
 import { useUserStore } from '@/stores/modules/user'
 // 导入真实API请求函数
 import { createOrder } from '@/api/order'
-import { geocode, calcFee, getUserLocation } from '@/api/map'
+import { geocode, getUserLocation } from '@/api/map'
 
 // 1. 基础实例初始化
 const router = useRouter()
@@ -154,88 +154,45 @@ const createStartMarker = () => {
   mapInstance.setCenter([orderForm.value.startLng, orderForm.value.startLat])
 }
 
-// 6. 计算真实打车费用（调用后端费用接口，和order.js风格一致）
-const calcRealFee = async (startLng, startLat, endLng, endLat) => {
-  try {
-    // 直接传参，无需包装成对象
-    const res = await calcFee(startLng, startLat, endLng, endLat)
-    if (res.code !== 200) {
-      throw new Error(res.msg || '费用计算失败')
-    }
-    return res.data.fee // 真实费用（如18.5）
-  } catch (err) {
-    showToast(err.message || '费用计算失败')
-    return 0
-  }
-}
-
-// 7. 输入终点后计算费用（真实接口版）
+// 7. 输入终点后计算费用
 const handleCalcFee = async () => {
-  if (!orderForm.value.end.trim()) {
-    showToast('请输入有效的目的地')
-    return
-  }
-  if (!orderForm.value.startLng || !orderForm.value.startLat) {
-    showToast('请先完成定位')
-    return
-  }
+  if (!orderForm.value.end.trim() || !orderForm.value.startLng) return
 
-  // 1. 地址转经纬度（直接传地址字符串，和order.js风格一致）
-  showLoadingToast({ message: '解析地址中...', duration: 0 })
+  // 1. 地址转经纬度
   const res = await geocode(orderForm.value.end)
-  closeToast()
+  if (res.code !== 200) return
 
-  if (res.code !== 200) {
-    showToast(res.msg || '地址解析失败')
-    return
-  }
   const lngLat = res.data
-
-  // 2. 更新终点经纬度
   orderForm.value.endLng = lngLat.lng
   orderForm.value.endLat = lngLat.lat
 
-  // 3. 计算真实费用
-  const realFee = await calcRealFee(
-    orderForm.value.startLng,
-    orderForm.value.startLat,
-    orderForm.value.endLng,
-    orderForm.value.endLat
-  )
-  orderForm.value.fee = realFee
+  // 2. 规划路线并计算费用（统一调用 drawRoute，减少重复 search）
+  if (mapContainerRef.value) {
+    mapContainerRef.value.drawRoute(
+      orderForm.value.startLng,
+      orderForm.value.startLat,
+      lngLat.lng,
+      lngLat.lat,
+      (route) => {
+        // 直接从路线结果获取距离并计算费用
+        const distanceInKm = route.distance / 1000
+        orderForm.value.fee = Number((distanceInKm * 2).toFixed(2))
+      }
+    )
+  }
 
-  // 4. 创建终点标记
+  // 3. 更新终点标记
   if (mapInstance) {
-    // 移除旧终点标记
-    if (markers.value.end) {
-      mapInstance.remove(markers.value.end)
-    }
-    // 创建新终点标记
+    if (markers.value.end) mapInstance.remove(markers.value.end)
     markers.value.end = new window.AMap.Marker({
       position: [lngLat.lng, lngLat.lat],
       map: mapInstance,
-      title: orderForm.value.end,
       icon: new window.AMap.Icon({
         size: new window.AMap.Size(30, 30),
         image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
       })
     })
-    // 绑定终点标记点击事件
-    markers.value.end.on('click', () => {
-      showToast(`目的地：${orderForm.value.end}，预估费用：${orderForm.value.fee}元`)
-    })
-    // 地图居中到终点
     mapInstance.setCenter([lngLat.lng, lngLat.lat])
-
-    // 5. 规划路线（调用组件封装的Driving插件）
-    if (mapContainerRef.value) {
-      mapContainerRef.value.drawRoute(
-        orderForm.value.startLng,
-        orderForm.value.startLat,
-        orderForm.value.endLng,
-        orderForm.value.endLat
-      )
-    }
   }
 }
 
@@ -275,7 +232,7 @@ const handleSubmitOrder = async () => {
       endLat: orderForm.value.endLat,
       fee: orderForm.value.fee
     }
-    
+
     // 开发调试日志
     console.log('[Submit Order] Data:', orderData)
 
@@ -315,47 +272,36 @@ const handleMapClick = (e) => {
     showToast('请先等待定位完成')
     return
   }
-  // 填充终点信息
   orderForm.value.end = e.address || '地图选点'
   orderForm.value.endLng = e.lng
   orderForm.value.endLat = e.lat
 
-  // 自动计算费用并规划路线
-  // 注意：这里不需要再调 geocode 解析地址，因为我们已经有经纬度了
-  // 直接复用 handleCalcFee 的后半部分逻辑，或者抽取公共方法
-  // 这里简单起见，手动触发后续逻辑
-  calcRealFee(
-    orderForm.value.startLng,
-    orderForm.value.startLat,
-    orderForm.value.endLng,
-    orderForm.value.endLat
-  ).then(fee => {
-    orderForm.value.fee = fee
-
-    // 创建终点标记
-    if (mapInstance) {
-      if (markers.value.end) mapInstance.remove(markers.value.end)
-      markers.value.end = new window.AMap.Marker({
-        position: [e.lng, e.lat],
-        map: mapInstance,
-        title: orderForm.value.end,
-        icon: new window.AMap.Icon({
-          size: new window.AMap.Size(30, 30),
-          image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
-        })
-      })
-
-      // 规划路线
-      if (mapContainerRef.value) {
-        mapContainerRef.value.drawRoute(
-          orderForm.value.startLng,
-          orderForm.value.startLat,
-          orderForm.value.endLng,
-          orderForm.value.endLat
-        )
+  // 统一调用 drawRoute，一次请求完成“画线+算费”
+  if (mapContainerRef.value) {
+    mapContainerRef.value.drawRoute(
+      orderForm.value.startLng,
+      orderForm.value.startLat,
+      e.lng,
+      e.lat,
+      (route) => {
+        const distanceInKm = route.distance / 1000
+        orderForm.value.fee = Number((distanceInKm * 2).toFixed(2))
       }
-    }
-  })
+    )
+  }
+
+  // 更新终点标记
+  if (mapInstance) {
+    if (markers.value.end) mapInstance.remove(markers.value.end)
+    markers.value.end = new window.AMap.Marker({
+      position: [e.lng, e.lat],
+      map: mapInstance,
+      icon: new window.AMap.Icon({
+        size: new window.AMap.Size(30, 30),
+        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
+      })
+    })
+  }
 }
 
 // 11. 页面挂载时校验登录状态
