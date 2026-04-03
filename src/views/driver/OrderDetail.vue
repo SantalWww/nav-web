@@ -74,6 +74,20 @@
         <div class="btn-group" v-else>
           <van-button round block plain @click="router.back()">返回列表</van-button>
         </div>
+
+        <!-- 模拟驾驶按钮（仅在已接单或行程中状态显示） -->
+        <div class="btn-group" v-if="['accepted', 'picked_up'].includes(orderDetail?.status)" style="margin-top: 10px;">
+          <van-button
+            round
+            block
+            :type="isSimulating ? 'danger' : 'primary'"
+            :color="isSimulating ? '#ff5252' : '#1989fa'"
+            @click="toggleSimulation"
+            :loading="simulationLoading"
+          >
+            {{ isSimulating ? '停止模拟' : '开始模拟驾驶' }}
+          </van-button>
+        </div>
       </div>
     </div>
   </div>
@@ -115,6 +129,13 @@ const etaDistanceKm = ref(null)
 const etaDurationMin = ref(null)
 
 const mapContainerRef = ref(null)
+
+// 模拟驾驶相关变量
+const isSimulating = ref(false)
+const simulationLoading = ref(false)
+let simulationTimer = null
+let simulationPath = [] // 存储模拟路径点
+let currentPathIndex = 0
 
 // 地图绘制逻辑
 const drawMarkersAndRoute = () => {
@@ -208,7 +229,7 @@ const updateDriverToPassengerRoute = (driverLng, driverLat) => {
       })
     }
   }
-  
+
   // 确保 marker 存在且地图实例也存在
   if (window.driverPosMarker) {
     window.driverPosMarker.setPosition([driverLng, driverLat])
@@ -229,6 +250,373 @@ const updateDriverToPassengerRoute = (driverLng, driverLat) => {
 const handleMapLoaded = (m) => {
   mapInstance = m
   drawMarkersAndRoute()
+}
+
+// 使用高德地图规划真实路线并获取路径点
+const generateRealRoutePath = async (startLng, startLat, endLng, endLat) => {
+  return new Promise((resolve, reject) => {
+    if (!window.AMap) {
+      reject(new Error('高德地图SDK未加载'))
+      return
+    }
+
+    window.AMap.plugin('AMap.Driving', () => {
+      const driving = new window.AMap.Driving({
+        map: null, // 不自动显示在地图上
+        hideMarkers: true,
+        showTraffic: false
+      })
+
+      driving.search(
+        new window.AMap.LngLat(startLng, startLat),
+        new window.AMap.LngLat(endLng, endLat),
+        (status, result) => {
+          if (status === 'complete' && result?.routes?.[0]) {
+            const route = result.routes[0]
+            const path = []
+
+            // 提取所有路径点
+            if (route.steps && route.steps.length > 0) {
+              route.steps.forEach((step) => {
+                if (step.path && step.path.length > 0) {
+                  step.path.forEach((point) => {
+                    path.push({
+                      lng: point.getLng(),
+                      lat: point.getLat()
+                    })
+                  })
+                }
+              })
+            }
+
+            // 如果路径点太少，添加中间点
+            if (path.length < 20) {
+              const enhancedPath = []
+              for (let i = 0; i < path.length - 1; i++) {
+                const current = path[i]
+                const next = path[i + 1]
+                enhancedPath.push(current)
+
+                // 在两点之间添加中间点
+                const steps = 5
+                for (let j = 1; j < steps; j++) {
+                  const progress = j / steps
+                  enhancedPath.push({
+                    lng: current.lng + (next.lng - current.lng) * progress,
+                    lat: current.lat + (next.lat - current.lat) * progress
+                  })
+                }
+              }
+              if (path.length > 0) {
+                enhancedPath.push(path[path.length - 1])
+              }
+              resolve(enhancedPath)
+            } else {
+              resolve(path)
+            }
+          } else {
+            reject(new Error('路线规划失败'))
+          }
+        }
+      )
+    })
+  })
+}
+
+// 开始/停止模拟驾驶
+const toggleSimulation = async () => {
+  if (isSimulating.value) {
+    // 停止模拟
+    stopSimulation()
+  } else {
+    // 开始模拟
+    await startSimulation()
+  }
+}
+
+// 开始模拟驾驶 - 使用真实路线规划
+const startSimulation = async () => {
+  // 【新增】确保司机标记在模拟开始前已存在
+  ensureDriverMarkerExists()
+
+  if (!orderDetail.value || !mapInstance) {
+    return
+  }
+
+  simulationLoading.value = true
+
+  try {
+    // 获取起点和终点坐标
+    let startLng, startLat, endLng, endLat
+
+    if (orderDetail.value.status === 'accepted') {
+      // 已接单状态：从司机当前位置到乘客起点
+      if (window.driverPosMarker) {
+        const position = window.driverPosMarker.getPosition()
+        startLng = position.getLng()
+        startLat = position.getLat()
+      } else {
+        // 如果没有司机位置，使用订单起点附近作为起点
+        startLng = Number(orderDetail.value.start_lng) + (Math.random() - 0.5) * 0.01
+        startLat = Number(orderDetail.value.start_lat) + (Math.random() - 0.5) * 0.01
+      }
+      endLng = Number(orderDetail.value.start_lng)
+      endLat = Number(orderDetail.value.start_lat)
+    } else if (orderDetail.value.status === 'picked_up') {
+      // 行程中状态：从乘客起点到终点
+      startLng = Number(orderDetail.value.start_lng)
+      startLat = Number(orderDetail.value.start_lat)
+      endLng = Number(orderDetail.value.end_lng)
+      endLat = Number(orderDetail.value.end_lat)
+    }
+
+    // 使用高德地图规划真实路线
+    simulationPath = await generateRealRoutePath(startLng, startLat, endLng, endLat)
+
+    if (simulationPath.length === 0) {
+      throw new Error('未能生成有效路径')
+    }
+
+    currentPathIndex = 0
+
+    // 停止真实位置上报
+    if (timer) {
+      clearInterval(timer)
+      timer = null
+    }
+
+    showToast(`路线规划成功，共${simulationPath.length}个路径点`)
+
+    // 发送完整路径给后端，让乘客端同步
+    socket.emit('simulate:path', {
+      orderId,
+      path: simulationPath,
+      speed: 1000 // 1000km/h 的模拟速度
+    })
+
+    // 使用高德地图的moveAlong实现平滑移动
+    if (window.driverPosMarker && simulationPath.length > 0) {
+      // 将路径转换为高德地图需要的格式
+      const pathForMoveAlong = simulationPath.map(point => new window.AMap.LngLat(point.lng, point.lat))
+
+      // 检查moveAlong方法是否存在
+      if (typeof window.driverPosMarker.moveAlong === 'function') {
+        // 使用moveAlong实现平滑移动
+        window.driverPosMarker.moveAlong(pathForMoveAlong, {
+          speed: 1000, // 速度 1000km/h
+          circlable: false,
+          autoRotation: true // 自动旋转角度
+        })
+
+        // 监听移动完成事件
+        window.driverPosMarker.on('movealong', () => {
+          stopSimulation(true)
+        })
+      } else {
+        // 降级处理：使用定时器模拟移动
+        simulateMovementWithTimer(pathForMoveAlong)
+      }
+    }
+
+    // 开始模拟位置上报（降低频率，避免过多请求）
+    isSimulating.value = true
+    simulationTimer = setInterval(() => {
+      if (currentPathIndex < simulationPath.length) {
+        const currentPoint = simulationPath[currentPathIndex]
+
+        // 模拟位置上报
+        socket.emit('location:update', {
+          orderId,
+          role: 'driver',
+          lng: currentPoint.lng,
+          lat: currentPoint.lat
+        })
+
+        // 【新增】更新司机端本地 Marker 位置（如果 moveAlong 没有起作用，这里作为双重保险）
+        if (window.driverPosMarker) {
+          window.driverPosMarker.setPosition([currentPoint.lng, currentPoint.lat])
+          // 地图跟随
+          if (mapInstance) mapInstance.setCenter([currentPoint.lng, currentPoint.lat])
+        }
+
+        // 更新ETA信息
+        updateSimulationETA(currentPoint.lng, currentPoint.lat)
+
+        // 修改：允许索引超过 length - 1 以触发 else 分支
+        const step = Math.max(1, Math.floor(simulationPath.length / 60))
+        currentPathIndex += step
+      } else {
+        // 到达终点，自动停止
+        stopSimulation(true)
+      }
+    }, 1000) // 每1秒上报并同步一次本地 UI
+
+  } catch (error) {
+    showToast('模拟驾驶启动失败：' + error.message)
+  } finally {
+    simulationLoading.value = false
+  }
+}
+
+// 停止模拟驾驶
+const stopSimulation = (isAuto = false) => {
+  if (!isSimulating.value) return
+
+  if (simulationTimer) {
+    clearInterval(simulationTimer)
+    simulationTimer = null
+  }
+
+  // 【新增】如果正在进行 AMap 动画，停止它
+  if (window.driverPosMarker && typeof window.driverPosMarker.stopMove === 'function') {
+    window.driverPosMarker.stopMove()
+  }
+
+  isSimulating.value = false
+  simulationPath = []
+  currentPathIndex = 0
+
+  // 恢复真实位置上报
+  if (!timer && navigator.geolocation) {
+    const reportLocation = () => {
+      // 如果正在模拟，不执行真实定位逻辑，由模拟逻辑接管
+      if (isSimulating.value) return
+
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { longitude, latitude } = position.coords
+          if (['accepted', 'picked_up'].includes(orderDetail.value?.status)) {
+            socket.emit('location:update', {
+              orderId,
+              role: 'driver',
+              lng: longitude,
+              lat: latitude
+            })
+          }
+        },
+        (err) => {
+          console.warn('定位获取失败', err)
+        },
+        { enableHighAccuracy: true }
+      )
+    }
+
+    timer = setInterval(reportLocation, 2000)
+  }
+
+  showToast(isAuto ? '模拟驾驶完成' : '已停止模拟驾驶')
+}
+
+// 确保司机标记存在
+const ensureDriverMarkerExists = () => {
+  if (!window.driverPosMarker && mapInstance && window.AMap) {
+    let initialLng, initialLat
+
+    if (orderDetail.value?.status === 'accepted') {
+      // 已接单状态：在乘客起点附近创建标记
+      initialLng = Number(orderDetail.value.start_lng) + (Math.random() - 0.5) * 0.01
+      initialLat = Number(orderDetail.value.start_lat) + (Math.random() - 0.5) * 0.01
+    } else if (orderDetail.value?.status === 'picked_up') {
+      // 行程中状态：在乘客起点创建标记
+      initialLng = Number(orderDetail.value.start_lng)
+      initialLat = Number(orderDetail.value.start_lat)
+    } else {
+      // 其他状态：使用订单终点
+      initialLng = Number(orderDetail.value?.end_lng) || 116.404
+      initialLat = Number(orderDetail.value?.end_lat) || 39.915
+    }
+
+    try {
+      window.driverPosMarker = new window.AMap.Marker({
+        map: mapInstance,
+        position: [initialLng, initialLat],
+        icon: new window.AMap.Icon({
+          size: new window.AMap.Size(24, 24),
+          image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
+        }),
+        zIndex: 200
+      })
+    } catch (error) { // eslint-disable-line no-unused-vars
+      // 静默处理错误
+    }
+  }
+}
+
+// 降级方案：使用定时器模拟移动
+const simulateMovementWithTimer = (pathPoints) => {
+  if (!pathPoints || pathPoints.length === 0) {
+    return
+  }
+
+  let currentIndex = 0
+  const totalSteps = pathPoints.length
+  const stepInterval = 100 // 每100ms移动一步，实现平滑效果
+
+  const moveStep = () => {
+    if (!isSimulating.value) {
+      return
+    }
+
+    if (currentIndex >= totalSteps) {
+      // 移动完成
+      stopSimulation(true)
+      return
+    }
+
+    const currentPoint = pathPoints[currentIndex]
+
+    // 更新司机位置
+    if (window.driverPosMarker && currentPoint) {
+      window.driverPosMarker.setPosition(currentPoint)
+      if (mapInstance) {
+        mapInstance.setCenter(currentPoint)
+      }
+
+      // 模拟位置上报（降低频率）
+      if (currentIndex % 10 === 0) { // 每10步上报一次
+        socket.emit('location:update', {
+          orderId,
+          role: 'driver',
+          lng: currentPoint.getLng ? currentPoint.getLng() : currentPoint.lng,
+          lat: currentPoint.getLat ? currentPoint.getLat() : currentPoint.lat
+        })
+      }
+    }
+
+    currentIndex++
+
+    if (isSimulating.value) {
+      setTimeout(moveStep, stepInterval)
+    }
+  }
+
+  // 开始移动
+  moveStep()
+}
+
+// 更新模拟驾驶的ETA信息
+const updateSimulationETA = (currentLng, currentLat) => {
+  if (!window.AMap || !orderDetail.value) return
+
+  const now = Date.now()
+  if (now - lastEtaTs > 8000) {
+    lastEtaTs = now
+    const targetLng = Number(isToStart.value ? orderDetail.value.start_lng : orderDetail.value.end_lng)
+    const targetLat = Number(isToStart.value ? orderDetail.value.start_lat : orderDetail.value.end_lat)
+
+    const ensureCalc = () => {
+      if (!drivingCalc) drivingCalc = new window.AMap.Driving({ map: null })
+      drivingCalc.search([currentLng, currentLat], [targetLng, targetLat], (status, result) => {
+        if (status === 'complete' && result?.routes?.[0]) {
+          etaDistanceKm.value = (result.routes[0].distance / 1000).toFixed(2)
+          etaDurationMin.value = Math.ceil(result.routes[0].time / 60)
+        }
+      })
+    }
+
+    if (!window.AMap.Driving) window.AMap.plugin('AMap.Driving', ensureCalc)
+    else ensureCalc()
+  }
 }
 
 const fetchDetail = async () => {
@@ -278,10 +666,13 @@ onMounted(async () => {
   socket.emit('order:subscribe', { orderId })
 
   // 实时上报位置（使用浏览器真实定位）
-  // 注意：在PC端调试时位置可能不会变化
-  if (navigator.geolocation) {
-    const reportLocation = () => {
-      navigator.geolocation.getCurrentPosition(
+    // 注意：在PC端调试时位置可能不会变化
+    if (navigator.geolocation) {
+      const reportLocation = () => {
+        // 如果正在模拟，不执行真实定位逻辑，由模拟逻辑接管
+        if (isSimulating.value) return
+
+        navigator.geolocation.getCurrentPosition(
         (position) => {
           const { longitude, latitude } = position.coords
 
@@ -337,6 +728,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (timer) clearInterval(timer)
+  if (simulationTimer) clearInterval(simulationTimer)
 })
 </script>
 

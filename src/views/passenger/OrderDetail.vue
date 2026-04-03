@@ -74,7 +74,7 @@
         >
           取消订单
         </van-button>
-        
+
         <!-- 已完成：返回首页 -->
         <van-button
           v-if="orderDetail?.status === 'finished'"
@@ -284,7 +284,122 @@ onMounted(async () => {
       calcEtaFromDriver(p.lng, p.lat)
     }
   })
+
+  // 监听司机模拟路径事件
+  socket.on('driver:simulate:path', (data) => {
+    if (String(data.orderId) === String(orderId) && data.path && Array.isArray(data.path)) {
+      if (!mapInstance || !window.AMap || data.path.length === 0) return
+
+      // 创建或更新司机标记（使用出租车图标）
+      if (!driverMarker) {
+        driverMarker = new window.AMap.Marker({
+          map: mapInstance,
+          icon: new window.AMap.Icon({
+            size: new window.AMap.Size(40, 40),
+            image: '/carIcon/taxi-1.png',
+            imageSize: new window.AMap.Size(40, 40)
+          }),
+          offset: new window.AMap.Pixel(-20, -20),
+          zIndex: 200
+        })
+      }
+
+      // 将路径点转换为高德地图坐标对象
+      const pathForMoveAlong = data.path.map(point => {
+        if (point.lng && point.lat) {
+          return new window.AMap.LngLat(point.lng, point.lat)
+        }
+        return null
+      }).filter(point => point !== null)
+
+      if (pathForMoveAlong.length === 0) return
+
+      // 瞬间定位到路径起点
+      const startPoint = pathForMoveAlong[0]
+      driverMarker.setPosition(startPoint)
+      mapInstance.setCenter(startPoint)
+
+      // 使用moveAlong实现平滑移动
+      const speed = data.speed || 1000 // 默认1000km/h
+
+      try {
+        // 检查moveAlong方法是否存在
+        if (typeof driverMarker.moveAlong === 'function') {
+          driverMarker.moveAlong(pathForMoveAlong, {
+            speed: speed,
+            circlable: false,
+            autoRotation: true // 自动旋转角度
+          })
+
+          // 监听移动过程中的位置更新
+          driverMarker.on('moving', (event) => {
+            if (event && event.passedPath && event.passedPath.length > 0) {
+              const currentPos = event.passedPath[event.passedPath.length - 1]
+              if (currentPos) {
+                driverLng.value = currentPos.getLng()
+                driverLat.value = currentPos.getLat()
+                calcEtaFromDriver(currentPos.getLng(), currentPos.getLat())
+              }
+            }
+          })
+
+          // 监听移动完成事件
+          driverMarker.on('movealong', () => {
+            showToast('司机已到达目的地附近')
+          })
+        } else {
+          // 降级处理：使用定时器模拟移动
+          simulateMovementWithTimerForPassenger(pathForMoveAlong)
+        }
+      } catch (error) { // eslint-disable-line no-unused-vars
+        // 降级处理
+        simulateMovementWithTimerForPassenger(pathForMoveAlong)
+      }
+    }
+  })
 })
+
+// 乘客端降级方案：使用定时器模拟移动
+const simulateMovementWithTimerForPassenger = (pathPoints) => {
+  if (!pathPoints || pathPoints.length === 0) return
+
+  let currentIndex = 0
+  const totalSteps = pathPoints.length
+  const stepInterval = 100 // 每100ms移动一步，实现平滑效果
+
+  const moveStep = () => {
+    if (currentIndex >= totalSteps) {
+      // 移动完成
+      showToast('司机已到达目的地附近')
+      return
+    }
+
+    const currentPoint = pathPoints[currentIndex]
+
+    // 更新司机位置
+    if (driverMarker && currentPoint) {
+      driverMarker.setPosition(currentPoint)
+      if (mapInstance) {
+        mapInstance.setCenter(currentPoint)
+      }
+
+      // 更新位置信息
+      if (currentPoint.getLng && currentPoint.getLat) {
+        driverLng.value = currentPoint.getLng()
+        driverLat.value = currentPoint.getLat()
+        calcEtaFromDriver(currentPoint.getLng(), currentPoint.getLat())
+      }
+    }
+
+    currentIndex++
+
+    // 继续移动
+    setTimeout(moveStep, stepInterval)
+  }
+
+  // 开始移动
+  moveStep()
+}
 </script>
 
 <style scoped>

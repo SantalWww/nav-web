@@ -96,31 +96,28 @@ const router = createRouter({
 })
 
 // 优化后的路由守卫
-router.beforeEach((to, from, next) => {
+router.beforeEach((to, from) => {
   document.title = to.meta.title || '打车项目'
   const userStore = useUserStore()
 
   // 无需登录的页面，直接放行
   if (!to.meta.requiresAuth) {
-    next()
-    return
+    return true
   }
 
   // 需要登录的页面
   if (!userStore.isLogin) {
     // 未登录，跳登录页并记录要返回的路径
-    next({ path: '/login', query: { redirect: to.fullPath } })
-    return
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
 
   // 已登录，但角色不匹配
   if (to.meta.role && to.meta.role !== userStore.userInfo.role) {
-    next({ path: '/404' })
-    return
+    return { path: '/404' }
   }
 
   // 登录且角色匹配，放行
-  next()
+  return true
 })
 
 export default router

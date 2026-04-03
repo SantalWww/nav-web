@@ -719,6 +719,30 @@ io.on('connection', (socket) => {
       // ignore
     }
   })
+
+  // 模拟驾驶路径事件：司机端规划路线后一次性发送完整路径
+  socket.on('simulate:path', async ({ orderId, path, speed }) => {
+    try {
+      if (!orderId || !path || !Array.isArray(path) || path.length === 0) return
+      
+      // 权限校验：仅允许订单的司机发送模拟路径
+      const uid = socket.data?.user?.id
+      if (!uid) return
+      
+      const [rows] = await pool.execute('SELECT driver_id FROM orders WHERE id = ?', [orderId])
+      if (!rows.length || rows[0].driver_id !== uid) return
+      
+      // 原封不动地广播给该订单房间的所有用户（包括乘客）
+      io.to(`order:${orderId}`).emit('driver:simulate:path', {
+        orderId,
+        userId: uid,
+        path: path,
+        speed: speed || 1000
+      })
+    } catch (error) {
+      console.error('simulate:path 处理失败:', error)
+    }
+  })
 })
 
 testDBConnection().then(async () => {
