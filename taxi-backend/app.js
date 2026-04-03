@@ -270,10 +270,27 @@ app.get('/api/order/detail/:id', auth, async (req, res) => {
     if (!id || isNaN(Number(id))) {
       return res.json({ code: 400, msg: '无效的订单ID', data: null })
     }
-    const [rows] = await pool.execute(
-      'SELECT * FROM orders WHERE id = ?',
-      [id]
-    )
+
+    // 联查司机和乘客信息
+    // 强制使用最清晰的字段选择，避免任何可能的冲突
+    const query = `
+      SELECT 
+        o.id, o.user_id, o.driver_id, o.role, o.start, o.start_lng, o.start_lat, 
+        o.end, o.end_lng, o.end_lat, o.fee, o.status, o.create_time,
+        u_driver.username AS driver_name,
+        u_driver.phone AS driver_phone,
+        u_driver.plate AS driver_plate,
+        u_driver.car_model AS driver_car_model,
+        u_driver.avatar AS driver_avatar,
+        u_pass.username AS user_name,
+        u_pass.phone AS user_phone,
+        u_pass.avatar AS user_avatar
+      FROM orders o
+      LEFT JOIN users AS u_driver ON o.driver_id = u_driver.id
+      LEFT JOIN users AS u_pass ON o.user_id = u_pass.id
+      WHERE o.id = ?
+    `
+    const [rows] = await pool.execute(query, [id])
 
     if (rows.length === 0) {
       return res.json({ code: 404, msg: '订单不存在', data: null })
@@ -533,13 +550,15 @@ app.post('/api/user/update', auth, async (req, res) => {
       updates.push('phone = ?')
       params.push(phone)
     }
+    // 兼容前端传来的 carModel 或 car_model
+    const finalCarModel = carModel || req.body.car_model
+    if (finalCarModel !== undefined) {
+      updates.push('car_model = ?')
+      params.push(finalCarModel)
+    }
     if (plate !== undefined) {
       updates.push('plate = ?')
       params.push(plate)
-    }
-    if (carModel !== undefined) {
-      updates.push('car_model = ?')
-      params.push(carModel)
     }
     if (avatar !== undefined) {
       updates.push('avatar = ?')
@@ -606,6 +625,10 @@ app.post('/api/user/login', async (req, res) => {
         id: rows[0].id,
         username: rows[0].username,
         role: rows[0].role,
+        phone: rows[0].phone,
+        plate: rows[0].plate,
+        carModel: rows[0].car_model,
+        avatar: rows[0].avatar,
         token
       }
     })
@@ -724,14 +747,14 @@ io.on('connection', (socket) => {
   socket.on('simulate:path', async ({ orderId, path, speed }) => {
     try {
       if (!orderId || !path || !Array.isArray(path) || path.length === 0) return
-      
+
       // 权限校验：仅允许订单的司机发送模拟路径
       const uid = socket.data?.user?.id
       if (!uid) return
-      
+
       const [rows] = await pool.execute('SELECT driver_id FROM orders WHERE id = ?', [orderId])
       if (!rows.length || rows[0].driver_id !== uid) return
-      
+
       // 原封不动地广播给该订单房间的所有用户（包括乘客）
       io.to(`order:${orderId}`).emit('driver:simulate:path', {
         orderId,

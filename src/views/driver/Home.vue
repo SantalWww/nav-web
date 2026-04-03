@@ -18,16 +18,16 @@
 
       <div class="stats-grid">
         <div class="stat-item">
-          <div class="value">{{ stats.todayCount }}</div>
+          <div class="value">{{ stats.todayCount || 0 }}</div>
           <div class="label">今日接单</div>
         </div>
         <div class="stat-item">
-          <div class="value">¥{{ stats.todayIncome }}</div>
+          <div class="value">¥{{ stats.todayIncome || 0 }}</div>
           <div class="label">今日流水</div>
         </div>
         <div class="stat-item">
-          <div class="value">{{ stats.serviceScore }}</div>
-          <div class="label">服务分</div>
+          <div class="value">{{ userInfo.username || '司机' }}</div>
+          <div class="label">当前账号</div>
         </div>
       </div>
 
@@ -93,8 +93,11 @@ import MapContainer from '@/components/MapContainer.vue'
 import { useRouter } from 'vue-router'
 import { ref, onMounted } from 'vue'
 import { getDriverStats, getDriverRecommend } from '@/api/order'
+import { useUserStore } from '@/stores/modules/user'
 
 const router = useRouter()
+const userStore = useUserStore()
+const userInfo = userStore.userInfo
 const isOnline = ref(true)
 const stats = ref({
   todayCount: 0,

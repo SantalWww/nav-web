@@ -26,18 +26,23 @@
           </div>
         </div>
         <div class="passenger-avatar">
-          <img src="https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg" alt="乘客" />
+          <img :src="passengerAvatar" alt="乘客" />
         </div>
       </div>
 
       <!-- 乘客信息 -->
       <div class="passenger-card">
         <div class="info-row">
-          <span class="phone">尾号8888</span>
+          <span class="phone">乘客：{{ orderDetail?.user_name || '手机尾号' + (orderDetail?.user_phone ? orderDetail.user_phone.slice(-4) : '暂无手机号') }}</span>
           <span class="rating"><van-icon name="star" color="#ff976a" /> 4.9</span>
         </div>
         <div class="info-row actions">
-          <div class="action-btn"><van-icon name="phone-o" /> 电话</div>
+          <div class="action-btn" v-if="orderDetail?.user_phone">
+            <a :href="'tel:' + orderDetail.user_phone" style="color: inherit; display: flex; align-items: center; gap: 4px;">
+              <van-icon name="phone-o" /> 电话
+            </a>
+          </div>
+          <div class="action-btn" v-else><van-icon name="phone-o" /> 电话</div>
           <div class="action-btn"><van-icon name="chat-o" /> 消息</div>
         </div>
       </div>
@@ -108,6 +113,15 @@ const orderId = route.params.id
 const orderDetail = ref(null)
 const centerLng = computed(() => Number(orderDetail.value?.end_lng) || 116.404)
 const centerLat = computed(() => Number(orderDetail.value?.end_lat) || 39.915)
+
+// 处理头像 URL
+const passengerAvatar = computed(() => {
+  const avatar = orderDetail.value?.user_avatar
+  if (!avatar) return 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
+  if (avatar.startsWith('http')) return avatar
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+  return baseUrl.replace(/\/$/, '') + avatar
+})
 
 const isToStart = computed(() => orderDetail.value?.status === 'accepted')
 const statusText = {
@@ -631,19 +645,18 @@ const fetchDetail = async () => {
 }
 
 const handlePickup = async () => {
-  // 校验距离
-  const dist = Number(etaDistanceKm.value) * 1000 // 转换为米
-  if (isNaN(dist) || dist > 100) {
-    showToast('距离乘客太远，请到达上车点附近再操作')
-    return
-  }
-
   const res = await pickupOrder(orderId, orderDetail.value.driver_id)
   if (res?.code === 200) {
+    // 【新增】如果正在模拟，先停止当前模拟（前往接人的模拟）
+    if (isSimulating.value) stopSimulation(false)
+
     orderDetail.value.status = 'picked_up'
     // 隐藏司机实时定位 Marker（如果有），恢复常规路线显示
     if (window.driverPosMarker) window.driverPosMarker.hide()
     drawMarkersAndRoute()
+
+    // 重置路径规划标记，以便下次开始模拟（送人阶段）时重新规划
+    hasPlannedRoute = false
   }
 }
 

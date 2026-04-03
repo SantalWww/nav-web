@@ -159,7 +159,8 @@ const handleAccept = async (orderId) => {
   const res = await acceptOrder(orderId, userInfo.id)
   if (res?.code === 200) {
     showToast('抢单成功！')
-    fetchList()
+    // 抢单成功后直接进入该行程页面
+    router.push(`/driver/order/detail/${orderId}`)
   }
 }
 </script>

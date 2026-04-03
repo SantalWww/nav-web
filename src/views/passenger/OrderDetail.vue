@@ -27,18 +27,22 @@
           </div>
         </div>
         <div class="driver-avatar" v-if="orderDetail?.driver_id">
-          <img src="https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg" alt="司机" />
+          <img :src="driverAvatar" alt="司机" />
         </div>
       </div>
 
       <!-- 司机/车辆信息（仅接单后显示） -->
       <div class="driver-card" v-if="orderDetail?.driver_id">
         <div class="info-row">
-          <span class="plate">京A·88888</span>
-          <span class="car-model">白色 · 大众帕萨特</span>
+          <span class="plate">{{ orderDetail.driver_plate || '暂无车牌' }}</span>
+          <span class="car-model">{{ orderDetail.driver_car_model || '车辆信息' }} · {{ orderDetail.driver_name }}</span>
         </div>
         <div class="info-row actions">
-          <div class="action-btn"><van-icon name="phone-o" /> 电话</div>
+          <div class="action-btn" v-if="orderDetail.driver_phone">
+            <a :href="'tel:' + orderDetail.driver_phone" style="color: inherit; display: flex; align-items: center; gap: 4px;">
+              <van-icon name="phone-o" /> 电话
+            </a>
+          </div>
           <div class="action-btn"><van-icon name="chat-o" /> 消息</div>
         </div>
       </div>
@@ -106,6 +110,15 @@ const orderId = route.params.id
 const orderDetail = ref(null)
 const userStore = useUserStore()
 const userInfo = userStore.userInfo
+
+// 处理头像 URL
+const driverAvatar = computed(() => {
+  const avatar = orderDetail.value?.driver_avatar
+  if (!avatar) return 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
+  if (avatar.startsWith('http')) return avatar
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
+  return baseUrl.replace(/\/$/, '') + avatar
+})
 
 // 地图相关状态
 const driverLng = ref(null)

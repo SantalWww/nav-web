@@ -21,7 +21,8 @@
     </div>
 
     <van-cell-group class="mt-20">
-      <van-cell title="车辆信息" value="粤B·88888" is-link />
+      <van-cell title="车牌号" :value="userStore.userInfo.plate || '未填写'" is-link />
+      <van-cell title="车型" :value="userStore.userInfo.car_model || '未填写'" is-link />
       <van-cell title="接单设置" is-link />
       <van-cell title="常用路线" is-link />
     </van-cell-group>
