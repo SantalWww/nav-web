@@ -179,8 +179,10 @@ const drawMarkersAndRoute = () => {
     map: mapInstance,
     icon: new window.AMap.Icon({
       size: new window.AMap.Size(24, 24),
-      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
-    })
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png',
+      imageSize: new window.AMap.Size(24, 24)
+    }),
+    offset: new window.AMap.Pixel(-12, -24)
   })
 
   // 行程中（picked_up）：乘客已上车，隐藏乘客起点 Marker，只显示终点和司机图标
@@ -193,8 +195,10 @@ const drawMarkersAndRoute = () => {
     map: mapInstance,
     icon: new window.AMap.Icon({
       size: new window.AMap.Size(24, 24),
-      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
-    })
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png',
+      imageSize: new window.AMap.Size(24, 24)
+    }),
+    offset: new window.AMap.Pixel(-12, -24)
   })
 
   if (!driving) {
@@ -227,7 +231,7 @@ const updateDriverMarker = () => {
         image: '/carIcon/taxi-1.png',
         imageSize: new window.AMap.Size(40, 40)
       }),
-      offset: new window.AMap.Pixel(-20, -20),
+      offset: new window.AMap.Pixel(-20, -20), // 居中对齐
       zIndex: 200
     })
   } else {

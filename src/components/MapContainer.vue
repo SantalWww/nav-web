@@ -26,6 +26,8 @@ const initMap = () => {
 
   // 初始化高德地图
   map = new window.AMap.Map(mapRef.value, {
+    viewMode: '3D', // 开启 3D 模式，支持 pitch 和 rotation
+    pitch: 0, // 初始视角倾斜度
     zoom: 15, // 地图缩放级别（1-20，数字越大越清晰）
     center: [props.centerLng, props.centerLat], // 地图中心点
     resizeEnable: true, // 窗口大小变化时自动调整地图

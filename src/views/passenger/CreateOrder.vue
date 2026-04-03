@@ -143,8 +143,10 @@ const createStartMarker = () => {
     title: orderForm.value.start,
     icon: new window.AMap.Icon({
       size: new window.AMap.Size(30, 30),
-      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
-    })
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png',
+      imageSize: new window.AMap.Size(30, 30)
+    }),
+    offset: new window.AMap.Pixel(-15, -30) // 底部中心对齐
   })
   // 绑定点击事件
   markers.value.start.on('click', () => {
@@ -191,8 +193,10 @@ const handleCalcFee = async () => {
       map: mapInstance,
       icon: new window.AMap.Icon({
         size: new window.AMap.Size(30, 30),
-        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
-      })
+        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png',
+        imageSize: new window.AMap.Size(30, 30)
+      }),
+      offset: new window.AMap.Pixel(-15, -30) // 底部中心对齐
     })
     mapInstance.setCenter([orderForm.value.endLng, orderForm.value.endLat])
   }
@@ -309,8 +313,10 @@ const handleMapClick = (e) => {
       map: mapInstance,
       icon: new window.AMap.Icon({
         size: new window.AMap.Size(30, 30),
-        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
-      })
+        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png',
+        imageSize: new window.AMap.Size(30, 30)
+      }),
+      offset: new window.AMap.Pixel(-15, -30) // 底部中心对齐
     })
   }
 }
@@ -366,14 +372,14 @@ onMounted(() => {
         <!-- 起点（真实定位） -->
         <van-cell
           title="起点"
-          :value="orderForm.start || '定位中...'"
+          :value="orderForm.start || '我的位置'"
           is-link
           @click="initUserLocation()"
         />
         <!-- 终点输入（点击跳转） -->
         <van-cell
           title="终点"
-          :value="orderForm.end || '你要去哪儿？'"
+          :value="orderForm.end || '设置目的地'"
           is-link
           @click="goToSearch"
           :value-class="orderForm.end ? 'address-value' : 'placeholder-value'"
@@ -381,7 +387,7 @@ onMounted(() => {
         <!-- 预估费用 -->
         <van-cell
           title="预估费用"
-          :value="orderForm.fee > 0 ? `${orderForm.fee}元` : '请选择目的地'"
+          :value="orderForm.fee > 0 ? `${orderForm.fee}元` : ''"
         />
       </van-cell-group>
     </div>

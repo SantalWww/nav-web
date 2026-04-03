@@ -1,20 +1,26 @@
 <template>
   <div class="detail-page">
     <div class="map-bg">
-      <MapContainer
-        ref="mapContainerRef"
-        :centerLng="centerLng"
-        :centerLat="centerLat"
-        :showLocation="false"
-        @mapLoaded="handleMapLoaded"
-      />
-      <div class="top-bar">
-        <div class="back-btn" @click="router.back()">
-          <van-icon name="arrow-left" />
+        <MapContainer
+          ref="mapContainerRef"
+          :centerLng="centerLng"
+          :centerLat="centerLat"
+          :showLocation="false"
+          @mapLoaded="handleMapLoaded"
+        />
+        <div class="top-bar">
+          <div class="back-btn" @click="router.back()">
+            <van-icon name="arrow-left" />
+          </div>
+          <div class="page-title">订单详情</div>
         </div>
-        <div class="page-title">订单详情</div>
+
+        <!-- 视角切换悬浮按钮 -->
+        <div class="view-toggle-btn" @click="toggleFPV">
+          <van-icon :name="isFPV ? 'aim' : 'expand-o'" />
+          <span>{{ isFPV ? '3D视角' : '上帝视角' }}</span>
+        </div>
       </div>
-    </div>
 
     <div class="bottom-panel">
       <!-- 状态与ETA -->
@@ -145,12 +151,42 @@ const etaDurationMin = ref(null)
 
 const mapContainerRef = ref(null)
 
+// 视角控制相关
+const isFPV = ref(false) // 是否开启第一人称视角（导航视角）
+const toggleFPV = () => {
+  isFPV.value = !isFPV.value
+  if (!mapInstance) return
+
+  if (isFPV.value) {
+    // 开启第一人称：倾斜地图 + 锁定缩放
+    mapInstance.setPitch(50, false)
+    mapInstance.setZoom(18, false)
+    showToast('已开启导航视角')
+  } else {
+    // 恢复上帝视角：归零倾斜和旋转
+    mapInstance.setPitch(0, false)
+    mapInstance.setRotation(0, false)
+    mapInstance.setZoom(15, false)
+    showToast('已恢复常规视角')
+  }
+}
+
 // 模拟驾驶相关变量
 const isSimulating = ref(false)
 const simulationLoading = ref(false)
 let simulationTimer = null
 let simulationPath = [] // 存储模拟路径点
 let currentPathIndex = 0
+
+// 计算两点之间的角度（用于旋转地图）
+const getAngle = (start, end) => {
+  const diffLng = end.lng - start.lng
+  const diffLat = end.lat - start.lat
+  // 计算弧度
+  const radian = Math.atan2(diffLng, diffLat)
+  // 转换为角度
+  return (radian * 180) / Math.PI
+}
 
 // 地图绘制逻辑
 const drawMarkersAndRoute = () => {
@@ -173,18 +209,21 @@ const drawMarkersAndRoute = () => {
     map: mapInstance,
     icon: new window.AMap.Icon({
       size: new window.AMap.Size(24, 24),
-      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
-    })
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png',
+      imageSize: new window.AMap.Size(24, 24)
+    }),
+    offset: new window.AMap.Pixel(-12, -24) // 24x24 底部中心
   })
 
-  // 终点 Marker
   endMarker = new window.AMap.Marker({
     position: [eLng, eLat],
     map: mapInstance,
     icon: new window.AMap.Icon({
       size: new window.AMap.Size(24, 24),
-      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png'
-    })
+      image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_r.png',
+      imageSize: new window.AMap.Size(24, 24)
+    }),
+    offset: new window.AMap.Pixel(-12, -24) // 24x24 底部中心
   })
 
   // 如果是"accepted"状态（前往接乘客），不需要画全程路线，而是画"司机->乘客起点"的路线
@@ -449,7 +488,16 @@ const startSimulation = async () => {
         if (window.driverPosMarker) {
           window.driverPosMarker.setPosition([currentPoint.lng, currentPoint.lat])
           // 地图跟随
-          if (mapInstance) mapInstance.setCenter([currentPoint.lng, currentPoint.lat])
+          if (mapInstance) {
+            mapInstance.setCenter([currentPoint.lng, currentPoint.lat])
+
+            // 如果开启了第一人称视角，实时更新地图旋转角度
+            if (isFPV.value && currentPathIndex < simulationPath.length - 1) {
+              const nextPoint = simulationPath[currentPathIndex + 1]
+              const angle = getAngle(currentPoint, nextPoint)
+              mapInstance.setRotation(-angle, false) // 负号是因为高德旋转方向定义
+            }
+          }
         }
 
         // 更新ETA信息
@@ -531,6 +579,8 @@ const ensureDriverMarkerExists = () => {
       if (window.driverPosMarker.getMap() !== mapInstance) {
         window.driverPosMarker.setMap(mapInstance)
       }
+      // 【关键修复】确保 Marker 是显示状态
+      window.driverPosMarker.show()
       return // 已经存在且已关联地图，直接返回
     } catch {
       window.driverPosMarker = null
@@ -560,10 +610,11 @@ const ensureDriverMarkerExists = () => {
       position: [initialLng, initialLat],
       icon: new window.AMap.Icon({
         size: new window.AMap.Size(24, 24),
-        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png'
+        image: 'https://webapi.amap.com/theme/v1.3/markers/n/mark_b.png',
+        imageSize: new window.AMap.Size(24, 24)
       }),
       zIndex: 200,
-      offset: new window.AMap.Pixel(-12, -12) // 居中
+      offset: new window.AMap.Pixel(-12, -24) // 底部中心对齐
     })
     console.log('Driver marker created at:', initialLng, initialLat)
   } catch (error) {
@@ -667,8 +718,7 @@ const handlePickup = async () => {
     if (isSimulating.value) stopSimulation(false)
 
     orderDetail.value.status = 'picked_up'
-    // 隐藏司机实时定位 Marker（如果有），恢复常规路线显示
-    if (window.driverPosMarker) window.driverPosMarker.hide()
+    // 保持司机 Marker 显示，它将代表接下来的行程位置
     drawMarkersAndRoute()
 
     // 重置路径规划标记，以便下次开始模拟（送人阶段）时重新规划
@@ -785,6 +835,28 @@ onUnmounted(() => {
   left: 0;
   width: 100%;
   height: 65%;
+}
+
+.view-toggle-btn {
+  position: absolute;
+  right: 15px;
+  bottom: 20px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 8px 12px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+  font-size: 13px;
+  color: #333;
+  z-index: 10;
+  transition: all 0.3s;
+}
+
+.view-toggle-btn:active {
+  transform: scale(0.95);
+  background: #f0f0f0;
 }
 
 .top-bar {
