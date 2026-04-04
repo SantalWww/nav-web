@@ -29,7 +29,8 @@ const handleLogin = async () => {
     }
     userStore.login(res.data)
     connectSocket(res.data.token)
-    const redirectPath = res.data.role === 'passenger' ? '/passenger/home' : '/driver/home'
+    const redirectPath =
+      res.data.role === 'passenger' ? '/passenger/home' : '/driver/home'
     router.push(redirectPath)
   } catch {
     showToast('登录失败，请重试')
@@ -42,14 +43,19 @@ const handleRegister = async () => {
     return
   }
   try {
-    const res = await apiRegister(form.value.username, form.value.password, form.value.role)
+    const res = await apiRegister(
+      form.value.username,
+      form.value.password,
+      form.value.role
+    )
     if (res.code !== 200 || !res.data?.token) {
       showToast(res.msg || '注册失败')
       return
     }
     userStore.login(res.data)
     connectSocket(res.data.token)
-    const redirectPath = res.data.role === 'passenger' ? '/passenger/home' : '/driver/home'
+    const redirectPath =
+      res.data.role === 'passenger' ? '/passenger/home' : '/driver/home'
     router.push(redirectPath)
   } catch {
     showToast('注册失败，请重试')
@@ -109,7 +115,9 @@ const handleRegister = async () => {
 
       <div class="actions">
         <button class="btn login-btn" @click="handleLogin">登录</button>
-        <button class="btn register-btn" @click="handleRegister">注册新账号</button>
+        <button class="btn register-btn" @click="handleRegister">
+          注册新账号
+        </button>
       </div>
     </div>
   </div>
@@ -138,8 +146,14 @@ const handleRegister = async () => {
 }
 
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .header {

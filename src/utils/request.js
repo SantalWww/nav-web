@@ -17,7 +17,7 @@ request.interceptors.request.use(
       if (userStore.userInfo?.token) {
         config.headers.Authorization = `Bearer ${userStore.userInfo.token}`
       }
-    } catch (e) {
+    } catch {
       // 忽略 Pinia 未初始化时的错误
     }
     return config

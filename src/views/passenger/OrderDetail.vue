@@ -34,17 +34,37 @@
       <!-- 司机/车辆信息（仅接单后显示） -->
       <div class="driver-card" v-if="orderDetail?.driver_id">
         <div class="info-row">
-          <span class="plate">{{ orderDetail.driver_plate || '暂无车牌' }}</span>
-          <span class="car-model">{{ orderDetail.driver_car_model || '车辆信息' }} · {{ orderDetail.driver_name }}</span>
+          <span class="plate">{{
+            orderDetail.driver_plate || '暂无车牌'
+          }}</span>
+          <span class="car-model"
+            >{{ orderDetail.driver_car_model || '车辆信息' }} ·
+            {{ orderDetail.driver_name }}</span
+          >
         </div>
         <div class="info-row actions">
           <div class="action-btn" v-if="orderDetail.driver_phone">
-            <a :href="'tel:' + orderDetail.driver_phone" style="color: inherit; display: flex; align-items: center; gap: 4px;">
+            <a
+              :href="'tel:' + orderDetail.driver_phone"
+              style="
+                color: inherit;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+              "
+            >
               <van-icon name="phone-o" /> 电话
             </a>
           </div>
           <div class="action-btn" @click="router.push(`/chat/${orderId}`)">
             <van-icon name="chat-o" /> 消息
+          </div>
+          <div
+            class="action-btn"
+            v-if="['accepted', 'picked_up'].includes(orderDetail?.status)"
+            @click="router.push(`/passenger/driver-items/${orderId}`)"
+          >
+            <van-icon name="bag-o" /> 共享物品
           </div>
         </div>
       </div>
@@ -59,10 +79,32 @@
           <div class="dot red"></div>
           <div class="address">{{ orderDetail?.end }}</div>
         </div>
+
+        <!-- 费用明细 -->
+        <div
+          class="fee-detail"
+          v-if="orderDetail?.status === 'finished' || consumedItems.length > 0"
+        >
+          <div class="divider"></div>
+          <div class="fee-item">
+            <span>行程费用</span>
+            <span>¥{{ orderDetail?.fee }}</span>
+          </div>
+          <div class="fee-item" v-if="itemFee > 0">
+            <span>共享物品</span>
+            <span>¥{{ itemFee }}</span>
+          </div>
+        </div>
+
         <div class="divider"></div>
         <div class="fee-row">
-          <span>预估费用</span>
-          <span class="price">¥{{ orderDetail?.fee }}</span>
+          <span>{{
+            orderDetail?.status === 'finished' ? '实付总额' : '预估总额'
+          }}</span>
+          <span class="price">¥{{ totalFee }}</span>
+        </div>
+        <div class="payment-tip" v-if="orderDetail?.status === 'finished'">
+          已从账户余额扣减完成支付
         </div>
       </div>
 
@@ -75,22 +117,33 @@
           round
           color="#ff5252"
           plain
-          style="pointer-events: auto;"
+          style="pointer-events: auto"
           @click="handleCancel"
         >
           取消订单
         </van-button>
 
         <!-- 已完成：返回首页 -->
-        <van-button
-          v-if="orderDetail?.status === 'finished'"
-          block
-          round
-          plain
-          @click="router.push('/passenger/home')"
+        <div
+          class="finished-actions"
+          v-if="
+            orderDetail?.status === 'finished' ||
+            orderDetail?.status === 'cancelled'
+          "
         >
-          返回首页
-        </van-button>
+          <van-button
+            block
+            round
+            color="#00b578"
+            style="margin-bottom: 12px"
+            @click="handleReOrder"
+          >
+            再来一单
+          </van-button>
+          <van-button block round plain @click="router.push('/passenger/home')">
+            返回首页
+          </van-button>
+        </div>
       </div>
     </div>
   </div>
@@ -99,19 +152,54 @@
 <script setup>
 import MapContainer from '@/components/MapContainer.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { getOrderDetail, cancelOrder } from '@/api/order'
+import { getOrderConsumedItems } from '@/api/driver'
 import { useUserStore } from '@/stores/modules/user'
 import socket from '@/utils/socket'
 import { showToast } from 'vant'
+import { getUserInfo } from '@/api/user'
 
 const route = useRoute()
 const router = useRouter()
 const orderId = route.params.id
 
 const orderDetail = ref(null)
+const consumedItems = ref([])
 const userStore = useUserStore()
 const userInfo = userStore.userInfo
+
+const itemFee = computed(() => {
+  return consumedItems.value.reduce(
+    (sum, i) => sum + Number(i.price) * i.quantity,
+    0
+  )
+})
+
+const totalFee = computed(() => {
+  const trip = Number(orderDetail.value?.fee || 0)
+  return (trip + itemFee.value).toFixed(2)
+})
+
+const handleReOrder = () => {
+  if (!orderDetail.value) return
+
+  // 将当前订单的起点和终点信息存入 sessionStorage，供创建订单页使用
+  const origin = {
+    name: orderDetail.value.start,
+    location: `${orderDetail.value.start_lng},${orderDetail.value.start_lat}`
+  }
+  const destination = {
+    name: orderDetail.value.end,
+    location: `${orderDetail.value.end_lng},${orderDetail.value.end_lat}`
+  }
+
+  sessionStorage.setItem('selected_origin', JSON.stringify(origin))
+  sessionStorage.setItem('selected_destination', JSON.stringify(destination))
+
+  showToast('已加载行程信息')
+  router.push('/passenger/order/create')
+}
 
 // 处理头像 URL
 const driverAvatar = computed(() => {
@@ -160,7 +248,10 @@ const showCancelBtn = computed(() => {
   // 之前的逻辑是 pending 和 accepted 都可以取消，这符合新需求（picked_up 不在其中）
   // 但为了防止误操作，或者如果业务要求接单后也不能取消，需要改这里
   // 暂时保持 pending 和 accepted 可取消
-  return orderDetail.value && ['pending', 'accepted'].includes(orderDetail.value.status)
+  return (
+    orderDetail.value &&
+    ['pending', 'accepted'].includes(orderDetail.value.status)
+  )
 })
 
 // 地图绘制逻辑（保留原有核心逻辑，仅调整UI绑定）
@@ -170,6 +261,8 @@ const drawMarkersAndRoute = () => {
   const sLat = Number(orderDetail.value.start_lat)
   const eLng = Number(orderDetail.value.end_lng)
   const eLat = Number(orderDetail.value.end_lat)
+
+  if (isNaN(sLng) || isNaN(sLat) || isNaN(eLng) || isNaN(eLat)) return
 
   if (startMarker) mapInstance.remove(startMarker)
   if (endMarker) mapInstance.remove(endMarker)
@@ -218,7 +311,13 @@ const handleMapLoaded = (m) => {
 
 // 补充一个更新司机图标的方法，确保在地图加载后也能被调用
 const updateDriverMarker = () => {
-  if (!mapInstance || !window.AMap || !driverLng.value) return
+  if (
+    !mapInstance ||
+    !window.AMap ||
+    driverLng.value === null ||
+    driverLat.value === null
+  )
+    return
   const pos = [driverLng.value, driverLat.value]
 
   if (!driverMarker) {
@@ -245,8 +344,12 @@ const calcEtaFromDriver = (lng, lat) => {
   // ...保持原有逻辑不变...
   if (!orderDetail.value || !window.AMap) return
   const isToStart = orderDetail.value.status === 'accepted'
-  const tLng = Number(isToStart ? orderDetail.value.start_lng : orderDetail.value.end_lng)
-  const tLat = Number(isToStart ? orderDetail.value.start_lat : orderDetail.value.end_lat)
+  const tLng = Number(
+    isToStart ? orderDetail.value.start_lng : orderDetail.value.end_lng
+  )
+  const tLat = Number(
+    isToStart ? orderDetail.value.start_lat : orderDetail.value.end_lat
+  )
 
   const now = Date.now()
   if (now - lastEtaTs < 8000) return
@@ -267,13 +370,33 @@ const calcEtaFromDriver = (lng, lat) => {
 }
 
 const fetchDetail = async () => {
-  const res = await getOrderDetail(orderId)
+  const [res, itemsRes] = await Promise.all([
+    getOrderDetail(orderId),
+    getOrderConsumedItems(orderId)
+  ])
+
   if (res?.code === 200) {
     orderDetail.value = res.data
     drawMarkersAndRoute()
   } else {
     showToast('订单不存在')
     router.back()
+  }
+
+  if (itemsRes?.code === 200) {
+    consumedItems.value = itemsRes.data
+  }
+}
+
+// 刷新用户余额
+const refreshUserBalance = async () => {
+  try {
+    const res = await getUserInfo(userInfo.id)
+    if (res.code === 200) {
+      userStore.userInfo.balance = res.data.balance
+    }
+  } catch (err) {
+    console.error('刷新余额失败', err)
   }
 }
 
@@ -285,104 +408,139 @@ const handleCancel = async () => {
   }
 }
 
+// Socket 事件处理函数
+const onOrderStatus = async (p) => {
+  if (String(p.orderId) === String(orderId)) {
+    orderDetail.value.status = p.status
+    // 状态变化后重新绘制/更新 Marker 状态（例如隐藏已上车的起点标记）
+    drawMarkersAndRoute()
+
+    // 如果订单完成，刷新余额
+    if (p.status === 'finished') {
+      showToast('行程已完成，费用已自动扣除')
+      await refreshUserBalance()
+    }
+  }
+}
+
+const onDriverLocation = (p) => {
+  if (String(p.orderId) === String(orderId)) {
+    const lng = Number(p.lng)
+    const lat = Number(p.lat)
+
+    if (isNaN(lng) || isNaN(lat)) return
+
+    driverLng.value = lng
+    driverLat.value = lat
+
+    // 更新司机小车图标
+    if (mapInstance && window.AMap) {
+      updateDriverMarker()
+    }
+
+    calcEtaFromDriver(lng, lat)
+  }
+}
+
+const onSimulatePath = (data) => {
+  if (
+    String(data.orderId) === String(orderId) &&
+    data.path &&
+    Array.isArray(data.path)
+  ) {
+    if (!mapInstance || !window.AMap || data.path.length === 0) return
+
+    // 创建或更新司机标记（使用出租车图标）
+    if (!driverMarker) {
+      driverMarker = new window.AMap.Marker({
+        map: mapInstance,
+        icon: new window.AMap.Icon({
+          size: new window.AMap.Size(40, 40),
+          image: '/carIcon/taxi-1.png',
+          imageSize: new window.AMap.Size(40, 40)
+        }),
+        offset: new window.AMap.Pixel(-20, -20),
+        zIndex: 200
+      })
+    }
+
+    // 将路径点转换为高德地图坐标对象
+    const pathForMoveAlong = data.path
+      .map((point) => {
+        const lng = Number(point.lng)
+        const lat = Number(point.lat)
+        if (!isNaN(lng) && !isNaN(lat)) {
+          return new window.AMap.LngLat(lng, lat)
+        }
+        return null
+      })
+      .filter((point) => point !== null)
+
+    if (pathForMoveAlong.length === 0) return
+
+    // 瞬间定位到路径起点
+    const startPoint = pathForMoveAlong[0]
+    driverMarker.setPosition(startPoint)
+    mapInstance.setCenter(startPoint)
+
+    // 使用moveAlong实现平滑移动
+    const speed = data.speed || 1000 // 默认1000km/h
+
+    try {
+      // 检查moveAlong方法是否存在
+      if (typeof driverMarker.moveAlong === 'function') {
+        driverMarker.moveAlong(pathForMoveAlong, {
+          speed: speed,
+          circlable: false,
+          autoRotation: true // 自动旋转角度
+        })
+
+        // 监听移动过程中的位置更新
+        driverMarker.on('moving', (event) => {
+          if (event && event.passedPath && event.passedPath.length > 0) {
+            const currentPos = event.passedPath[event.passedPath.length - 1]
+            if (currentPos) {
+              driverLng.value = currentPos.getLng()
+              driverLat.value = currentPos.getLat()
+              calcEtaFromDriver(currentPos.getLng(), currentPos.getLat())
+            }
+          }
+        })
+
+        // 监听移动完成事件
+        driverMarker.on('movealong', () => {
+          showToast('司机已到达目的地附近')
+        })
+      } else {
+        // 降级处理：使用定时器模拟移动
+        simulateMovementWithTimerForPassenger(pathForMoveAlong)
+      }
+    } catch {
+      // 降级处理
+      simulateMovementWithTimerForPassenger(pathForMoveAlong)
+    }
+  }
+}
+
 onMounted(async () => {
   await fetchDetail()
   socket.emit('order:subscribe', { orderId })
 
-  socket.on('order:status', (p) => {
-    if (String(p.orderId) === String(orderId)) {
-      orderDetail.value.status = p.status
-      // 状态变化后重新绘制/更新 Marker 状态（例如隐藏已上车的起点标记）
-      drawMarkersAndRoute()
-    }
-  })
+  socket.on('order:status', onOrderStatus)
+  socket.on('driver:location', onDriverLocation)
+  socket.on('driver:simulate:path', onSimulatePath)
+})
 
-  socket.on('driver:location', (p) => {
-    if (String(p.orderId) === String(orderId)) {
-      driverLng.value = p.lng
-      driverLat.value = p.lat
+onUnmounted(() => {
+  // 移除所有 Socket 监听器，防止组件卸载后仍然执行逻辑
+  socket.off('order:status', onOrderStatus)
+  socket.off('driver:location', onDriverLocation)
+  socket.off('driver:simulate:path', onSimulatePath)
 
-      // 更新司机小车图标
-      if (mapInstance && window.AMap) {
-        updateDriverMarker()
-      }
-
-      calcEtaFromDriver(p.lng, p.lat)
-    }
-  })
-
-  // 监听司机模拟路径事件
-  socket.on('driver:simulate:path', (data) => {
-    if (String(data.orderId) === String(orderId) && data.path && Array.isArray(data.path)) {
-      if (!mapInstance || !window.AMap || data.path.length === 0) return
-
-      // 创建或更新司机标记（使用出租车图标）
-      if (!driverMarker) {
-        driverMarker = new window.AMap.Marker({
-          map: mapInstance,
-          icon: new window.AMap.Icon({
-            size: new window.AMap.Size(40, 40),
-            image: '/carIcon/taxi-1.png',
-            imageSize: new window.AMap.Size(40, 40)
-          }),
-          offset: new window.AMap.Pixel(-20, -20),
-          zIndex: 200
-        })
-      }
-
-      // 将路径点转换为高德地图坐标对象
-      const pathForMoveAlong = data.path.map(point => {
-        if (point.lng && point.lat) {
-          return new window.AMap.LngLat(point.lng, point.lat)
-        }
-        return null
-      }).filter(point => point !== null)
-
-      if (pathForMoveAlong.length === 0) return
-
-      // 瞬间定位到路径起点
-      const startPoint = pathForMoveAlong[0]
-      driverMarker.setPosition(startPoint)
-      mapInstance.setCenter(startPoint)
-
-      // 使用moveAlong实现平滑移动
-      const speed = data.speed || 1000 // 默认1000km/h
-
-      try {
-        // 检查moveAlong方法是否存在
-        if (typeof driverMarker.moveAlong === 'function') {
-          driverMarker.moveAlong(pathForMoveAlong, {
-            speed: speed,
-            circlable: false,
-            autoRotation: true // 自动旋转角度
-          })
-
-          // 监听移动过程中的位置更新
-          driverMarker.on('moving', (event) => {
-            if (event && event.passedPath && event.passedPath.length > 0) {
-              const currentPos = event.passedPath[event.passedPath.length - 1]
-              if (currentPos) {
-                driverLng.value = currentPos.getLng()
-                driverLat.value = currentPos.getLat()
-                calcEtaFromDriver(currentPos.getLng(), currentPos.getLat())
-              }
-            }
-          })
-
-          // 监听移动完成事件
-          driverMarker.on('movealong', () => {
-            showToast('司机已到达目的地附近')
-          })
-        } else {
-          // 降级处理：使用定时器模拟移动
-          simulateMovementWithTimerForPassenger(pathForMoveAlong)
-        }
-      } catch (error) { // eslint-disable-line no-unused-vars
-        // 降级处理
-        simulateMovementWithTimerForPassenger(pathForMoveAlong)
-      }
-    }
-  })
+  // 清理地图资源
+  if (mapInstance) {
+    mapInstance.destroy()
+  }
 })
 
 // 乘客端降级方案：使用定时器模拟移动
@@ -464,7 +622,7 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   font-size: 20px;
 }
 
@@ -474,7 +632,7 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   font-weight: 600;
   font-size: 16px;
   margin-right: 36px; /* 平衡左侧按钮 */
-  text-shadow: 0 1px 2px rgba(255,255,255,0.8);
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8);
 }
 
 .bottom-panel {
@@ -485,7 +643,7 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   height: 40%;
   background: #fff;
   border-radius: 20px 20px 0 0;
-  box-shadow: 0 -5px 20px rgba(0,0,0,0.05);
+  box-shadow: 0 -5px 20px rgba(0, 0, 0, 0.05);
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -516,7 +674,7 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   height: 50px;
   border-radius: 50%;
   border: 2px solid #fff;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .driver-card {
@@ -578,8 +736,12 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   height: 8px;
   border-radius: 50%;
 }
-.dot.green { background: #00b578; }
-.dot.red { background: #ff5252; }
+.dot.green {
+  background: #00b578;
+}
+.dot.red {
+  background: #ff5252;
+}
 
 .address {
   font-size: 14px;
@@ -603,6 +765,28 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   font-size: 18px;
   font-weight: bold;
   color: #333;
+}
+
+.fee-detail {
+  margin-bottom: 10px;
+}
+
+.fee-item {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #666;
+  margin-top: 8px;
+}
+
+.payment-tip {
+  margin-top: 12px;
+  padding: 8px;
+  background: #f0f9eb;
+  color: #67c23a;
+  font-size: 12px;
+  border-radius: 4px;
+  text-align: center;
 }
 
 .action-area {

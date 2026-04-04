@@ -123,7 +123,11 @@ const drawRoute = (startLng, startLat, endLng, endLat, callback) => {
       new window.AMap.LngLat(startLng, startLat),
       new window.AMap.LngLat(endLng, endLat),
       (status, result) => {
-        if (status === 'complete' && result.routes && result.routes.length > 0) {
+        if (
+          status === 'complete' &&
+          result.routes &&
+          result.routes.length > 0
+        ) {
           // 规划成功
           if (callback) callback(result.routes[0])
         } else {
@@ -154,5 +158,16 @@ onMounted(() => {
 .map-container {
   width: 100%;
   height: 100%;
+}
+
+/* 隐藏高德地图logo和版权信息 */
+:deep(.amap-logo),
+:deep(.amap-m-logo) {
+  display: none !important;
+}
+:deep(.amap-copyright),
+:deep(.amap-m-copyright) {
+  display: none !important;
+  visibility: hidden !important;
 }
 </style>

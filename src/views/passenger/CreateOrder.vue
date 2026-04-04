@@ -81,14 +81,15 @@ const initUserLocation = async () => {
             // 降级：获取城市级别定位
             mapInstance.getCity((status, result) => {
               if (status === 'complete') {
-                orderForm.value.start = result.city || result.province || '北京市'
+                orderForm.value.start =
+                  result.city || result.province || '北京市'
                 // 城市定位没有精确坐标，只能给个大概或不给
                 // 这里暂时保持空或默认北京
                 if (!orderForm.value.startLng) {
-                   orderForm.value.startLng = 116.404
-                   orderForm.value.startLat = 39.915
-                   orderForm.value.start = '北京市(默认定位)'
-                   createStartMarker()
+                  orderForm.value.startLng = 116.404
+                  orderForm.value.startLat = 39.915
+                  orderForm.value.start = '北京市(默认定位)'
+                  createStartMarker()
                 }
               }
             })

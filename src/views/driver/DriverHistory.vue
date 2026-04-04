@@ -10,7 +10,9 @@
     />
     <div class="order-list">
       <!-- 加载中 -->
-      <van-loading v-if="loading" class="loading" color="#00b578" vertical>加载中...</van-loading>
+      <van-loading v-if="loading" class="loading" color="#00b578" vertical
+        >加载中...</van-loading
+      >
 
       <!-- 空数据 -->
       <div class="empty" v-else-if="historyList.length === 0">
@@ -121,9 +123,11 @@ const fetchList = async () => {
     const res = await getOrderList(userRole, userInfo.id)
     // "我的行程"只显示司机已接单的(包括进行中、完成、取消)，排除pending
     if (res?.data) {
-      historyList.value = res.data.filter(item => item.status !== 'pending')
+      historyList.value = res.data.filter((item) => item.status !== 'pending')
       // 按时间倒序排列
-      historyList.value.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      historyList.value.sort(
+        (a, b) => new Date(b.created_at) - new Date(a.created_at)
+      )
     } else {
       historyList.value = []
     }
@@ -177,7 +181,7 @@ const goToDetail = (orderId) => {
   background: #fff;
   border-radius: 12px;
   padding: 15px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
   transition: transform 0.1s;
 }
 
@@ -209,10 +213,23 @@ const goToDetail = (orderId) => {
   font-weight: 500;
 }
 
-.status-tag.accepted { background: #e8f3ff; color: #1989fa; }
-.status-tag.picked_up { background: #e6fffa; color: #00b578; }
-.status-tag.finished { background: #f2f3f5; color: #666; }
-.status-tag.cancelled { background: #f2f3f5; color: #c8c9cc; text-decoration: line-through; }
+.status-tag.accepted {
+  background: #e8f3ff;
+  color: #1989fa;
+}
+.status-tag.picked_up {
+  background: #e6fffa;
+  color: #00b578;
+}
+.status-tag.finished {
+  background: #f2f3f5;
+  color: #666;
+}
+.status-tag.cancelled {
+  background: #f2f3f5;
+  color: #c8c9cc;
+  text-decoration: line-through;
+}
 
 .route-info {
   margin-bottom: 15px;
@@ -240,8 +257,12 @@ const goToDetail = (orderId) => {
   flex-shrink: 0;
 }
 
-.point.start .label { background: #333; }
-.point.end .label { background: #00b578; }
+.point.start .label {
+  background: #333;
+}
+.point.end .label {
+  background: #00b578;
+}
 
 .text {
   font-size: 16px;
@@ -275,7 +296,8 @@ const goToDetail = (orderId) => {
   color: #333;
 }
 
-.loading, .empty {
+.loading,
+.empty {
   padding: 50px 0;
   text-align: center;
 }

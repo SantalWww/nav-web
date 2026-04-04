@@ -13,7 +13,7 @@ let timer = null
 
 const handleInput = (val) => {
   // 处理 Vant van-search 可能传递的 Event 对象或字符串
-  const text = typeof val === 'string' ? val : (val?.target?.value || '')
+  const text = typeof val === 'string' ? val : val?.target?.value || ''
 
   if (timer) clearTimeout(timer)
 
@@ -28,7 +28,9 @@ const handleInput = (val) => {
       // 传递 userLocation 实现就近优先
       const res = await getInputTips(text, '全国', userLocation.value)
       if (res.code === 200) {
-        let results = res.data.filter(tip => tip.location && tip.location.length > 0)
+        let results = res.data.filter(
+          (tip) => tip.location && tip.location.length > 0
+        )
 
         // 【新增】前端手动排序兜底逻辑
         if (userLocation.value && results.length > 0) {
@@ -116,7 +118,10 @@ onMounted(() => {
         <van-loading type="spinner" size="24px">搜索中...</van-loading>
       </div>
 
-      <van-empty v-else-if="keywords && suggestions.length === 0" description="未找到相关地点" />
+      <van-empty
+        v-else-if="keywords && suggestions.length === 0"
+        description="未找到相关地点"
+      />
 
       <div
         v-for="(item, index) in suggestions"

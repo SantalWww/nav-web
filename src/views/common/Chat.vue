@@ -28,7 +28,11 @@
             {{ msg.content }}
           </div>
           <!-- 语音消息 (模拟) -->
-          <div v-else-if="msg.type === 'voice'" class="voice-bubble" @click="playVoice(msg)">
+          <div
+            v-else-if="msg.type === 'voice'"
+            class="voice-bubble"
+            @click="playVoice(msg)"
+          >
             <van-icon name="volume-o" />
             <span>{{ msg.duration }}s</span>
           </div>
@@ -74,11 +78,9 @@
         :offset="[10, 10]"
       >
         <div class="emoji-picker">
-          <span
-            v-for="e in emojiList"
-            :key="e"
-            @click="addEmoji(e)"
-          >{{ e }}</span>
+          <span v-for="e in emojiList" :key="e" @click="addEmoji(e)">{{
+            e
+          }}</span>
         </div>
         <template #reference>
           <van-icon name="smile-o" class="bar-icon" />
@@ -92,7 +94,8 @@
         size="small"
         class="send-btn"
         @click="handleSendText"
-      >发送</van-button>
+        >发送</van-button
+      >
     </div>
 
     <!-- 录音状态提示 -->
@@ -137,7 +140,38 @@ const chatTitle = computed(() => {
   return userStore.userInfo.role === 'driver' ? '联系乘客' : '联系司机'
 })
 
-const emojiList = ['😀', '😁', '😂', '🤣', '😃', '😄', '😅', '😆', '😉', '😊', '😋', '😎', '😍', '😘', '😗', '😙', '😚', '🙂', '🤗', '🤩', '🤔', '🤨', '😐', '😑', '😶', '🙄', '😏', '😣', '😥', '😮']
+const emojiList = [
+  '😀',
+  '😁',
+  '😂',
+  '🤣',
+  '😃',
+  '😄',
+  '😅',
+  '😆',
+  '😉',
+  '😊',
+  '😋',
+  '😎',
+  '😍',
+  '😘',
+  '😗',
+  '😙',
+  '😚',
+  '🙂',
+  '🤗',
+  '🤩',
+  '🤔',
+  '🤨',
+  '😐',
+  '😑',
+  '😶',
+  '🙄',
+  '😏',
+  '😣',
+  '😥',
+  '😮'
+]
 
 // 自动滚动到底部
 const scrollToBottom = async () => {
@@ -278,7 +312,7 @@ const playVoice = (msg) => {
   font-size: 15px;
   line-height: 1.4;
   word-break: break-all;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
 }
 
 .mine .text-bubble {
@@ -355,7 +389,7 @@ const playVoice = (msg) => {
 }
 
 .record-card {
-  background-color: rgba(0,0,0,0.7);
+  background-color: rgba(0, 0, 0, 0.7);
   padding: 20px 30px;
   border-radius: 12px;
   text-align: center;

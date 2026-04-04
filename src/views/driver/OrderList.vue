@@ -10,7 +10,9 @@
     />
     <div class="order-list">
       <!-- 加载中 -->
-      <van-loading v-if="loading" class="loading" color="#00b578" vertical>加载中...</van-loading>
+      <van-loading v-if="loading" class="loading" color="#00b578" vertical
+        >加载中...</van-loading
+      >
 
       <!-- 空数据 -->
       <div class="empty" v-else-if="orderList.length === 0">
@@ -127,7 +129,7 @@ const fetchList = async () => {
     // 司机端"订单列表"只显示待接单(pending)的订单
     // 其他状态(accepted, picked_up, finished, cancelled)在"我的行程"中查看
     if (res?.data) {
-      orderList.value = res.data.filter(item => item.status === 'pending')
+      orderList.value = res.data.filter((item) => item.status === 'pending')
     } else {
       orderList.value = []
     }
@@ -190,7 +192,7 @@ const handleAccept = async (orderId) => {
   background: #fff;
   border-radius: 12px;
   padding: 15px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
   transition: transform 0.1s;
 }
 
@@ -225,11 +227,27 @@ const handleAccept = async (orderId) => {
   font-weight: 500;
 }
 
-.status-tag.pending { background: #fff7e6; color: #ff976a; }
-.status-tag.accepted { background: #e8f3ff; color: #1989fa; }
-.status-tag.picked_up { background: #e6fffa; color: #00b578; }
-.status-tag.finished { background: #f2f3f5; color: #999; }
-.status-tag.cancelled { background: #f2f3f5; color: #c8c9cc; text-decoration: line-through; }
+.status-tag.pending {
+  background: #fff7e6;
+  color: #ff976a;
+}
+.status-tag.accepted {
+  background: #e8f3ff;
+  color: #1989fa;
+}
+.status-tag.picked_up {
+  background: #e6fffa;
+  color: #00b578;
+}
+.status-tag.finished {
+  background: #f2f3f5;
+  color: #999;
+}
+.status-tag.cancelled {
+  background: #f2f3f5;
+  color: #c8c9cc;
+  text-decoration: line-through;
+}
 
 .route-info {
   margin-bottom: 15px;
@@ -257,8 +275,12 @@ const handleAccept = async (orderId) => {
   flex-shrink: 0;
 }
 
-.point.start .label { background: #333; }
-.point.end .label { background: #00b578; }
+.point.start .label {
+  background: #333;
+}
+.point.end .label {
+  background: #00b578;
+}
 
 .text {
   font-size: 16px;
@@ -292,7 +314,8 @@ const handleAccept = async (orderId) => {
   color: #ff5252;
 }
 
-.loading, .empty {
+.loading,
+.empty {
   padding: 50px 0;
   text-align: center;
 }

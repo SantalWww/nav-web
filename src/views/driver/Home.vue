@@ -31,7 +31,11 @@
         </div>
       </div>
 
-      <div class="order-preview" v-if="isOnline" @click="router.push('/driver/order/list')">
+      <div
+        class="order-preview"
+        v-if="isOnline"
+        @click="router.push('/driver/order/list')"
+      >
         <div class="preview-header">
           <span>{{ recommendOrder ? '附近有新订单' : '暂无新订单' }}</span>
           <van-icon name="arrow" />
@@ -65,11 +69,11 @@
           </div>
           <span>行程</span>
         </div>
-        <div class="tab-item">
+        <div class="tab-item" @click="router.push('/driver/shared-items')">
           <div class="icon-box orange">
-            <van-icon name="star-o" />
+            <van-icon name="bag-o" />
           </div>
-          <span>收藏</span>
+          <span>共享物品</span>
         </div>
         <div class="tab-item">
           <div class="icon-box purple">
@@ -77,11 +81,11 @@
           </div>
           <span>客服</span>
         </div>
-        <div class="tab-item" @click="router.push('/driver/settings')">
+        <div class="tab-item" @click="router.push('/driver/user-center')">
           <div class="icon-box green">
-            <van-icon name="setting-o" />
+            <van-icon name="user-o" />
           </div>
-          <span>设置</span>
+          <span>个人中心</span>
         </div>
       </div>
     </div>
@@ -180,7 +184,7 @@ onUnmounted(() => {
   background: #fff;
   border-radius: 20px 20px 0 0;
   padding: 25px 20px;
-  box-shadow: 0 -5px 20px rgba(0,0,0,0.05);
+  box-shadow: 0 -5px 20px rgba(0, 0, 0, 0.05);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -269,7 +273,9 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.arrow { color: #ccc; }
+.arrow {
+  color: #ccc;
+}
 
 .tags {
   display: flex;

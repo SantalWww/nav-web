@@ -7,12 +7,21 @@ export const createOrder = (orderData) => {
 }
 
 // 获取订单列表
-export const getOrderList = (role, userId) => {
+export const getOrderList = (role, userId, favorites = false) => {
   return request.get('/order/list', {
     params: {
       role,
-      userId
+      userId,
+      favorites: favorites ? '1' : '0'
     }
+  })
+}
+
+// 收藏/取消收藏订单
+export const toggleFavorite = (orderId, isFavorite) => {
+  return request.post('/order/favorite', {
+    orderId,
+    isFavorite
   })
 }
 

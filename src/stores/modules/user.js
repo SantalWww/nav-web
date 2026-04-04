@@ -11,7 +11,9 @@ export const useUserStore = defineStore(
       id: '',
       username: '',
       role: '',
-      token: ''
+      token: '',
+      gender: 'unknown',
+      balance: 0
     })
     const isLogin = ref(false) // 是否登录
 
@@ -21,14 +23,23 @@ export const useUserStore = defineStore(
         id: userData.id,
         username: userData.username,
         role: userData.role,
-        token: userData.token
+        token: userData.token,
+        gender: userData.gender || 'unknown',
+        balance: userData.balance || 0
       }
       isLogin.value = true
     }
 
     // 3. 退出登录方法
     const logout = () => {
-      userInfo.value = { id: '', username: '', role: '', token: '' }
+      userInfo.value = {
+        id: '',
+        username: '',
+        role: '',
+        token: '',
+        gender: 'unknown',
+        balance: 0
+      }
       isLogin.value = false
     }
 

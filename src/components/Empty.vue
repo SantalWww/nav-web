@@ -13,8 +13,11 @@ const { text, icon } = defineProps({
 </script>
 
 <template>
-  <div class="empty-container" style="width: 100%; padding: 40px 0; text-align: center;">
+  <div
+    class="empty-container"
+    style="width: 100%; padding: 40px 0; text-align: center"
+  >
     <van-icon :name="icon" size="60" color="#ccc" />
-    <p style="margin-top: 10px; color: #999; font-size: 14px;">{{ text }}</p>
+    <p style="margin-top: 10px; color: #999; font-size: 14px">{{ text }}</p>
   </div>
 </template>

@@ -4,7 +4,15 @@ const { status } = defineProps({
   status: {
     type: String,
     required: true, // pending/accepted/completed/cancelled
-    validator: (val) => ['pending', 'accepted', 'picked_up', 'completed', 'finished', 'cancelled'].includes(val)
+    validator: (val) =>
+      [
+        'pending',
+        'accepted',
+        'picked_up',
+        'completed',
+        'finished',
+        'cancelled'
+      ].includes(val)
   }
 })
 

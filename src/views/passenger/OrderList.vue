@@ -1,7 +1,7 @@
 <template>
   <div class="order-list-page">
     <van-nav-bar
-      title="我的行程"
+      :title="isFavoritesOnly ? '我的收藏' : '我的行程'"
       fixed
       left-arrow
       @click-left="handleBack"
@@ -10,11 +10,16 @@
     />
     <div class="order-list">
       <!-- 加载中 -->
-      <van-loading v-if="loading" class="loading" color="#00b578" vertical>加载中...</van-loading>
+      <van-loading v-if="loading" class="loading" color="#00b578" vertical
+        >加载中...</van-loading
+      >
 
       <!-- 空数据 -->
       <div class="empty" v-else-if="orderList.length === 0">
-        <van-empty description="暂无行程记录" image="search" />
+        <van-empty
+          :description="isFavoritesOnly ? '暂无收藏订单' : '暂无行程记录'"
+          image="search"
+        />
       </div>
 
       <!-- 订单列表 -->
@@ -27,10 +32,18 @@
         >
           <!-- 头部：状态与时间 -->
           <div class="card-header">
-            <span class="time">{{ formatTime(item.create_time) }}</span>
-            <span class="status-tag" :class="item.status">
-              {{ statusText[item.status] }}
-            </span>
+            <div class="header-left">
+              <span class="time">{{ formatTime(item.create_time) }}</span>
+              <span class="status-tag" :class="item.status">
+                {{ statusText[item.status] }}
+              </span>
+            </div>
+            <van-icon
+              :name="item.is_favorite ? 'star' : 'star-o'"
+              :color="item.is_favorite ? '#ffb400' : '#ccc'"
+              size="20"
+              @click.stop="handleToggleFavorite(item)"
+            />
           </div>
 
           <!-- 路线信息 -->
@@ -71,19 +84,23 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, onMounted, computed } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/modules/user'
-import { getOrderList } from '@/api/order'
+import { getOrderList, toggleFavorite } from '@/api/order'
+import { showToast } from 'vant'
 import socket from '@/utils/socket'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 
 const orderList = ref([])
 const loading = ref(true)
 const userInfo = userStore.userInfo
 const userRole = userStore.userInfo.role
+
+const isFavoritesOnly = computed(() => route.query.favorites === '1')
 
 const statusText = {
   pending: '等待接单',
@@ -114,13 +131,30 @@ const subscribeRooms = () => {
 const fetchList = async () => {
   try {
     loading.value = true
-    const res = await getOrderList(userRole, userInfo.id)
+    const res = await getOrderList(userRole, userInfo.id, isFavoritesOnly.value)
     orderList.value = res?.data || []
     subscribeRooms()
     socket.off('order:status', onStatus)
     socket.on('order:status', onStatus)
   } finally {
     loading.value = false
+  }
+}
+
+const handleToggleFavorite = async (item) => {
+  try {
+    const newStatus = !item.is_favorite
+    const res = await toggleFavorite(item.id, newStatus)
+    if (res.code === 200) {
+      item.is_favorite = newStatus ? 1 : 0
+      showToast(newStatus ? '已收藏' : '已取消收藏')
+      // 如果是在收藏页面取消收藏，则移除该项
+      if (isFavoritesOnly.value && !newStatus) {
+        orderList.value = orderList.value.filter((o) => o.id !== item.id)
+      }
+    }
+  } catch {
+    showToast('操作失败')
   }
 }
 
@@ -166,7 +200,7 @@ const goToDetail = (orderId) => {
   background: #fff;
   border-radius: 12px;
   padding: 15px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
   transition: transform 0.1s;
 }
 
@@ -183,6 +217,12 @@ const goToDetail = (orderId) => {
   border-bottom: 1px solid #f9f9f9;
 }
 
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .time {
   font-size: 14px;
   color: #999;
@@ -195,11 +235,27 @@ const goToDetail = (orderId) => {
   font-weight: 500;
 }
 
-.status-tag.pending { background: #fff7e6; color: #ff976a; }
-.status-tag.accepted { background: #e8f3ff; color: #1989fa; }
-.status-tag.picked_up { background: #e6fffa; color: #00b578; }
-.status-tag.finished { background: #f2f3f5; color: #999; }
-.status-tag.cancelled { background: #f2f3f5; color: #c8c9cc; text-decoration: line-through; }
+.status-tag.pending {
+  background: #fff7e6;
+  color: #ff976a;
+}
+.status-tag.accepted {
+  background: #e8f3ff;
+  color: #1989fa;
+}
+.status-tag.picked_up {
+  background: #e6fffa;
+  color: #00b578;
+}
+.status-tag.finished {
+  background: #f2f3f5;
+  color: #999;
+}
+.status-tag.cancelled {
+  background: #f2f3f5;
+  color: #c8c9cc;
+  text-decoration: line-through;
+}
 
 .route-info {
   position: relative;
@@ -223,8 +279,12 @@ const goToDetail = (orderId) => {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.dot.green { background: #00b578; }
-.dot.red { background: #ff5252; }
+.dot.green {
+  background: #00b578;
+}
+.dot.red {
+  background: #ff5252;
+}
 
 .line {
   position: absolute;
@@ -267,7 +327,8 @@ const goToDetail = (orderId) => {
   color: #333;
 }
 
-.loading, .empty {
+.loading,
+.empty {
   padding: 50px 0;
   text-align: center;
 }

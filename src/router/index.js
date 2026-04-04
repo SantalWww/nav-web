@@ -13,16 +13,52 @@ const publicRoutes = [
   { path: '/404', name: '404', component: () => import('@/views/404.vue') },
   { path: '/:pathMatch(.*)*', redirect: '/404' },
   {
+    path: '/passenger/user-center',
+    name: 'PassengerUserCenter',
+    component: () => import('@/views/passenger/UserCenter.vue'),
+    meta: { title: '个人中心', requiresAuth: true, role: 'passenger' }
+  },
+  {
     path: '/passenger/settings',
     name: 'PassengerSettings',
     component: () => import('@/views/passenger/Settings.vue'),
-    meta: { title: '设置', requiresAuth: true }
+    meta: { title: '设置', requiresAuth: true, role: 'passenger' }
+  },
+  {
+    path: '/passenger/account',
+    name: 'PassengerAccount',
+    component: () => import('@/views/common/Account.vue'),
+    meta: { title: '个人账户', requiresAuth: true, role: 'passenger' }
+  },
+  {
+    path: '/driver/user-center',
+    name: 'DriverUserCenter',
+    component: () => import('@/views/driver/UserCenter.vue'),
+    meta: { title: '个人中心', requiresAuth: true, role: 'driver' }
   },
   {
     path: '/driver/settings',
     name: 'DriverSettings',
     component: () => import('@/views/driver/Settings.vue'),
-    meta: { title: '设置', requiresAuth: true }
+    meta: { title: '设置', requiresAuth: true, role: 'driver' }
+  },
+  {
+    path: '/driver/shared-items',
+    name: 'DriverSharedItems',
+    component: () => import('@/views/driver/SharedItems.vue'),
+    meta: { title: '共享物品管理', requiresAuth: true, role: 'driver' }
+  },
+  {
+    path: '/passenger/driver-items/:orderId',
+    name: 'PassengerDriverItems',
+    component: () => import('@/views/passenger/DriverItems.vue'),
+    meta: { title: '车内共享物品', requiresAuth: true, role: 'passenger' }
+  },
+  {
+    path: '/driver/account',
+    name: 'DriverAccount',
+    component: () => import('@/views/common/Account.vue'),
+    meta: { title: '个人账户', requiresAuth: true, role: 'driver' }
   },
   {
     path: '/profile',
@@ -114,7 +150,7 @@ const router = createRouter({
 })
 
 // 优化后的路由守卫
-router.beforeEach((to, from) => {
+router.beforeEach((to, _from) => {
   document.title = to.meta.title || '打车项目'
   const userStore = useUserStore()
 

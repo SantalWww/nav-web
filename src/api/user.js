@@ -20,3 +20,8 @@ export const getUserInfo = (userId) => {
 export const updateUserInfo = (data) => {
   return request.post('/user/update', data)
 }
+
+// 更新用户余额 (充值/提现)
+export const updateUserBalance = (amount, type) => {
+  return request.post('/user/balance', { amount, type })
+}
