@@ -108,7 +108,7 @@ const handleBeforeClose = async (action) => {
 }
 
 const handleAction = () => {
-  showToast('功能开发中...')
+  router.push(`/${userStore.userInfo.role}/transactions`)
 }
 </script>
 

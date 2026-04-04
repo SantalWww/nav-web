@@ -31,6 +31,12 @@ const publicRoutes = [
     meta: { title: '个人账户', requiresAuth: true, role: 'passenger' }
   },
   {
+    path: '/passenger/transactions',
+    name: 'PassengerTransactions',
+    component: () => import('@/views/common/TransactionList.vue'),
+    meta: { title: '交易明细', requiresAuth: true, role: 'passenger' }
+  },
+  {
     path: '/driver/user-center',
     name: 'DriverUserCenter',
     component: () => import('@/views/driver/UserCenter.vue'),
@@ -52,13 +58,19 @@ const publicRoutes = [
     path: '/passenger/driver-items/:orderId',
     name: 'PassengerDriverItems',
     component: () => import('@/views/passenger/DriverItems.vue'),
-    meta: { title: '车内共享物品', requiresAuth: true, role: 'passenger' }
+    meta: { title: '车内共享物品', requiresAuth: true }
   },
   {
     path: '/driver/account',
     name: 'DriverAccount',
     component: () => import('@/views/common/Account.vue'),
     meta: { title: '个人账户', requiresAuth: true, role: 'driver' }
+  },
+  {
+    path: '/driver/transactions',
+    name: 'DriverTransactions',
+    component: () => import('@/views/common/TransactionList.vue'),
+    meta: { title: '交易明细', requiresAuth: true, role: 'driver' }
   },
   {
     path: '/profile',

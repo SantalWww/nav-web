@@ -14,8 +14,8 @@
           :title="item.name"
           :value="'¥' + item.price + '/次'"
           icon="shop-o"
-          is-link
-          @click="handleAdd(item)"
+          :is-link="isPassenger"
+          @click="isPassenger && handleAdd(item)"
         />
       </van-cell-group>
 
@@ -29,18 +29,18 @@
           :title="item.name"
           :value="'¥' + item.price"
           icon="goods-o"
-          is-link
-          @click="handleAdd(item)"
+          :is-link="isPassenger"
+          @click="isPassenger && handleAdd(item)"
         />
       </van-cell-group>
 
       <div class="consumed-section mt-12" v-if="consumedItems.length > 0">
         <div class="section-header">
           <span class="title">本次行程已选物品</span>
-          <span class="hint"><van-icon name="arrow-left" /> 左滑可删除</span>
+          <span class="hint" v-if="isPassenger"><van-icon name="arrow-left" /> 左滑可删除</span>
         </div>
         <van-cell-group inset>
-          <van-swipe-cell v-for="item in consumedItems" :key="item.id">
+          <van-swipe-cell v-for="item in consumedItems" :key="item.id" :disabled="!isPassenger">
             <van-cell :title="item.name" :label="'单价: ¥' + item.price">
               <template #value>
                 <div class="item-value-box">
@@ -48,16 +48,18 @@
                     >¥{{ (item.price * item.quantity).toFixed(2) }}</span
                   >
                   <van-stepper
+                    v-if="isPassenger"
                     v-model="item.quantity"
                     theme="round"
                     button-size="22"
                     min="1"
                     @change="(val) => handleQuantityChange(item.id, val)"
                   />
+                  <span v-else class="quantity-text">数量: {{ item.quantity }}</span>
                 </div>
               </template>
             </van-cell>
-            <template #right>
+            <template #right v-if="isPassenger">
               <van-button
                 square
                 type="danger"
@@ -79,8 +81,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useUserStore } from '@/stores/modules/user'
+import socket from '@/utils/socket'
 import {
   getOrderDriverItems,
   consumeItem,
@@ -97,9 +101,12 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUserStore()
 const orderId = route.params.orderId
 const items = ref([])
 const consumedItems = ref([])
+
+const isPassenger = computed(() => userStore.userInfo?.role === 'passenger')
 
 const sharedItems = computed(() =>
   items.value.filter((i) => i.type === 'shared')
@@ -131,7 +138,16 @@ const fetchItems = async () => {
   }
 }
 
+// 物品更新监听
+const onItemsUpdated = (p) => {
+  if (String(p.orderId) === String(orderId)) {
+    console.log('[Socket] 物品列表有更新')
+    fetchItems()
+  }
+}
+
 const handleAdd = (item) => {
+  if (!isPassenger.value) return
   showConfirmDialog({
     title: '确认添加',
     message: `确定要添加物品 [${item.name}] 吗？费用 ¥${item.price} 将在行程结束后统一结算。`
@@ -160,6 +176,7 @@ const handleAdd = (item) => {
 }
 
 const handleQuantityChange = async (id, quantity) => {
+  if (!isPassenger.value) return
   try {
     const res = await updateConsumedItem(id, quantity)
     if (res.code !== 200) {
@@ -173,6 +190,7 @@ const handleQuantityChange = async (id, quantity) => {
 }
 
 const handleDelete = async (id) => {
+  if (!isPassenger.value) return
   try {
     showLoadingToast({ message: '正在删除...', forbidClick: true })
     const res = await deleteConsumedItem(id)
@@ -189,6 +207,13 @@ const handleDelete = async (id) => {
 
 onMounted(() => {
   fetchItems()
+  // 订阅订单房间并监听物品更新
+  socket.emit('order:subscribe', { orderId })
+  socket.on('order:items_updated', onItemsUpdated)
+})
+
+onUnmounted(() => {
+  socket.off('order:items_updated', onItemsUpdated)
 })
 </script>
 

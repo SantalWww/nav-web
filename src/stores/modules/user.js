@@ -20,12 +20,8 @@ export const useUserStore = defineStore(
     // 2. 登录方法（对接后端）
     const login = (userData) => {
       userInfo.value = {
-        id: userData.id,
-        username: userData.username,
-        role: userData.role,
-        token: userData.token,
-        gender: userData.gender || 'unknown',
-        balance: userData.balance || 0
+        ...userInfo.value, // 保留现有数据
+        ...userData        // 覆盖新数据
       }
       isLogin.value = true
     }
@@ -38,7 +34,11 @@ export const useUserStore = defineStore(
         role: '',
         token: '',
         gender: 'unknown',
-        balance: 0
+        balance: 0,
+        phone: '',
+        avatar: '',
+        carModel: '',
+        plate: ''
       }
       isLogin.value = false
     }

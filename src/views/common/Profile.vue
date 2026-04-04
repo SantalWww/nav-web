@@ -113,7 +113,7 @@ const getFullUrl = (url) => {
   if (!url) return 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
   if (url.startsWith('http')) return url
   const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-  return baseUrl.replace(/\/$/, '') + url
+  return baseUrl.replace(/\/$/, '') + (url.startsWith('/') ? url : '/' + url)
 }
 
 // 头像上传
@@ -168,7 +168,17 @@ const handleSave = async () => {
     const res = await updateUserInfo(form.value)
     if (res && (res.code === 200 || res.status === 200)) {
       showSuccessToast('保存成功')
-      Object.assign(userStore.userInfo, form.value)
+
+      // 关键修复：保存成功后，重新获取全量用户信息并更新 store
+      const infoRes = await getUserInfo(userStore.userInfo.id)
+      if (infoRes.code === 200) {
+        userStore.login({
+          ...userStore.userInfo,
+          ...infoRes.data,
+          car_model: infoRes.data.carModel
+        })
+      }
+
       setTimeout(() => {
         router.back()
       }, 1000)

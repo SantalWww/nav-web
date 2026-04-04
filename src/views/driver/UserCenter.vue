@@ -11,7 +11,7 @@
       />
       <div class="info">
         <div class="name">{{ userStore.userInfo.username }}</div>
-        <div class="phone">{{ userStore.userInfo.phone || '138****8888' }}</div>
+        <div class="phone">{{ userStore.userInfo.phone || '未设置手机号' }}</div>
       </div>
       <van-icon name="arrow" color="#969799" />
     </div>
@@ -46,18 +46,39 @@
 </template>
 
 <script setup>
+import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/modules/user'
+import { getUserInfo } from '@/api/user'
 import { showDialog } from 'vant'
 
 const router = useRouter()
 const userStore = useUserStore()
 
+const fetchLatestUserInfo = async () => {
+  try {
+    const res = await getUserInfo(userStore.userInfo.id)
+    if (res.code === 200) {
+      userStore.login({
+        ...userStore.userInfo,
+        ...res.data,
+        car_model: res.data.carModel
+      })
+    }
+  } catch (err) {
+    console.error('获取最新用户信息失败:', err)
+  }
+}
+
+onMounted(() => {
+  fetchLatestUserInfo()
+})
+
 const getFullUrl = (url) => {
   if (!url) return 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
   if (url.startsWith('http')) return url
   const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-  return baseUrl.replace(/\/$/, '') + url
+  return baseUrl.replace(/\/$/, '') + (url.startsWith('/') ? url : '/' + url)
 }
 
 const handleLogout = () => {

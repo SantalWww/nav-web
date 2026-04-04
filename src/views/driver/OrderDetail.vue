@@ -71,6 +71,13 @@
           <div class="action-btn" @click="router.push(`/chat/${orderId}`)">
             <van-icon name="chat-o" /> 消息
           </div>
+          <div
+            class="action-btn"
+            v-if="['accepted', 'picked_up'].includes(orderDetail?.status)"
+            @click="router.push(`/passenger/driver-items/${orderId}`)"
+          >
+            <van-icon name="bag-o" /> 共享物品
+          </div>
         </div>
       </div>
 
@@ -920,6 +927,16 @@ const onOrderStatus = (p) => {
     orderDetail.value.status = p.status
     // 状态变化后重新绘制/更新 Marker 状态（例如隐藏已上车的起点标记）
     drawMarkersAndRoute()
+    // 状态变化时也刷新一下明细（防止状态同步时数据未更新）
+    fetchDetail()
+  }
+}
+
+// 物品更新监听
+const onItemsUpdated = (p) => {
+  if (String(p.orderId) === String(orderId)) {
+    console.log('[Socket] 物品更新，刷新明细')
+    fetchDetail()
   }
 }
 
@@ -929,6 +946,8 @@ onMounted(async () => {
 
   // 监听订单状态变化
   socket.on('order:status', onOrderStatus)
+  // 监听物品更新
+  socket.on('order:items_updated', onItemsUpdated)
 
   // 实时上报位置（使用浏览器真实定位）
   // 注意：在PC端调试时位置可能不会变化
@@ -1015,6 +1034,7 @@ onUnmounted(() => {
 
   // 移除 Socket 监听器
   socket.off('order:status', onOrderStatus)
+  socket.off('order:items_updated', onItemsUpdated)
 
   // 销毁地图实例
   if (mapInstance) {

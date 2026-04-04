@@ -412,14 +412,29 @@ const handleCancel = async () => {
 const onOrderStatus = async (p) => {
   if (String(p.orderId) === String(orderId)) {
     orderDetail.value.status = p.status
-    // 状态变化后重新绘制/更新 Marker 状态（例如隐藏已上车的起点标记）
-    drawMarkersAndRoute()
+    await fetchDetail() // 状态变更时刷新详情，获取最新费用、司机信息等
 
     // 如果订单完成，刷新余额
     if (p.status === 'finished') {
       showToast('行程已完成，费用已自动扣除')
       await refreshUserBalance()
     }
+  }
+}
+
+// 物品更新监听
+const onItemsUpdated = (p) => {
+  if (String(p.orderId) === String(orderId)) {
+    console.log('[Socket] 物品更新，刷新明细')
+    fetchItems() // 专门刷新物品列表
+  }
+}
+
+// 专门刷新物品的函数（复用 DriverItems 的逻辑）
+const fetchItems = async () => {
+  const resItems = await getOrderConsumedItems(orderId)
+  if (resItems?.code === 200) {
+    consumedItems.value = resItems.data
   }
 }
 
@@ -526,7 +541,10 @@ onMounted(async () => {
   await fetchDetail()
   socket.emit('order:subscribe', { orderId })
 
+  // 监听订单状态变化
   socket.on('order:status', onOrderStatus)
+  // 监听物品更新
+  socket.on('order:items_updated', onItemsUpdated)
   socket.on('driver:location', onDriverLocation)
   socket.on('driver:simulate:path', onSimulatePath)
 })
@@ -534,6 +552,7 @@ onMounted(async () => {
 onUnmounted(() => {
   // 移除所有 Socket 监听器，防止组件卸载后仍然执行逻辑
   socket.off('order:status', onOrderStatus)
+  socket.off('order:items_updated', onItemsUpdated)
   socket.off('driver:location', onDriverLocation)
   socket.off('driver:simulate:path', onSimulatePath)
 

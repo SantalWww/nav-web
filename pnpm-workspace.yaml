@@ -1,3 +1,4 @@
 packages:
   - .
   - taxi-backend
+  - taxi-admin
