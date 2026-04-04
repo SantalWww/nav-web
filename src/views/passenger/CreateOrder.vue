@@ -36,6 +36,23 @@ const markers = ref({
 let mapInstance = null
 const mapContainerRef = ref(null) // 地图组件引用
 
+const syncSelectedOrigin = () => {
+  const selectedOrigin = sessionStorage.getItem('selected_origin')
+  if (!selectedOrigin) return false
+  try {
+    const data = JSON.parse(selectedOrigin)
+    if (!data?.location) return false
+    const [lng, lat] = data.location.split(',').map(Number)
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false
+    orderForm.value.start = data.name || data.address || '我的位置'
+    orderForm.value.startLng = lng
+    orderForm.value.startLat = lat
+    return true
+  } catch {
+    return false
+  }
+}
+
 // 4. 初始化：获取用户真实定位（对接高德定位/后端接口）
 const initUserLocation = async () => {
   try {
@@ -211,6 +228,14 @@ const goToSearch = () => {
   router.push('/passenger/search-destination')
 }
 
+const goToSearchOrigin = () => {
+  if (orderForm.value.startLng && orderForm.value.startLat) {
+    const locStr = `${orderForm.value.startLng},${orderForm.value.startLat}`
+    sessionStorage.setItem('current_origin', locStr)
+  }
+  router.push('/passenger/search-origin')
+}
+
 // 8. 提交订单（调用真实创建订单接口）
 const handleSubmitOrder = async () => {
   // 前置校验
@@ -277,7 +302,13 @@ const handleSubmitOrder = async () => {
 // 9. 地图加载完成回调
 const handleMapLoaded = (map) => {
   mapInstance = map
-  // 初始化定位
+  if (orderForm.value.startLng && orderForm.value.startLat) {
+    createStartMarker()
+    if (orderForm.value.end) {
+      handleCalcFee()
+    }
+    return
+  }
   initUserLocation()
 }
 
@@ -329,6 +360,8 @@ onMounted(() => {
     return
   }
 
+  syncSelectedOrigin()
+
   // 检查是否有从搜索页返回的数据
   const selectedDestination = sessionStorage.getItem('selected_destination')
   if (selectedDestination) {
@@ -374,7 +407,7 @@ onMounted(() => {
           title="起点"
           :value="orderForm.start || '我的位置'"
           is-link
-          @click="initUserLocation()"
+          @click="goToSearchOrigin"
         />
         <!-- 终点输入（点击跳转） -->
         <van-cell

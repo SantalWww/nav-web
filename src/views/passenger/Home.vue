@@ -2,13 +2,33 @@
 <script setup>
 // 1. 引入通用组件
 import MapContainer from '@/components/MapContainer.vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 
 const router = useRouter()
+const originText = ref('我的位置')
+
+const syncSelectedOrigin = () => {
+  const selectedOrigin = sessionStorage.getItem('selected_origin')
+  if (selectedOrigin) {
+    try {
+      const data = JSON.parse(selectedOrigin)
+      originText.value = data?.name || '我的位置'
+    } catch {
+      originText.value = '我的位置'
+    }
+  } else {
+    originText.value = '我的位置'
+  }
+}
 
 // 跳转到创建订单页
 const toCreateOrder = () => {
   router.push('/passenger/order/create')
+}
+
+const goToSearchOrigin = () => {
+  router.push('/passenger/search-origin')
 }
 
 // 接收地图加载完成的回调（可选，用于扩展功能）
@@ -20,7 +40,14 @@ const handleMapLoaded = (mapInstance) => {
 // 接收定位结果（可选）
 const handleLocationChange = (position) => {
   console.log('当前定位：', position)
+  if (position?.lng != null && position?.lat != null) {
+    sessionStorage.setItem('current_origin', `${position.lng},${position.lat}`)
+  }
 }
+
+onMounted(() => {
+  syncSelectedOrigin()
+})
 </script>
 
 <template>
@@ -37,9 +64,9 @@ const handleLocationChange = (position) => {
         <h2>👋 你好，要去哪里？</h2>
       </div>
 
-      <div class="address-input" @click="toCreateOrder">
+      <div class="address-input" @click="goToSearchOrigin">
         <div class="dot green"></div>
-        <div class="text">我的位置</div>
+        <div class="text">{{ originText }}</div>
       </div>
       <div class="address-input destination" @click="toCreateOrder">
         <div class="dot red"></div>
