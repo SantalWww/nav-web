@@ -41,6 +41,10 @@
             >{{ orderDetail.driver_car_model || '车辆信息' }} ·
             {{ orderDetail.driver_name }}</span
           >
+          <span class="driver-rating" v-if="orderDetail.driver_average_rating">
+            <van-icon name="star" color="#ff976a" />
+            {{ Number(orderDetail.driver_average_rating).toFixed(1) }}
+          </span>
         </div>
         <div class="info-row actions">
           <div class="action-btn" v-if="orderDetail.driver_phone">
@@ -106,6 +110,16 @@
         <div class="payment-tip" v-if="orderDetail?.status === 'finished'">
           已从账户余额扣减完成支付
         </div>
+
+        <!-- 订单评价展示 -->
+        <div class="rating-display" v-if="orderDetail?.rating">
+          <div class="divider"></div>
+          <div class="rating-header">
+            <span>您的评价</span>
+            <van-rate v-model="orderDetail.rating" readonly color="#ffd21e" />
+          </div>
+          <div class="rating-comment">{{ orderDetail.comment }}</div>
+        </div>
       </div>
 
       <!-- 底部操作区 -->
@@ -146,18 +160,58 @@
         </div>
       </div>
     </div>
+
+    <!-- 评价弹窗 -->
+    <van-popup
+      v-model:show="showRatingDialog"
+      round
+      :close-on-click-overlay="false"
+      class="rating-popup"
+    >
+      <div class="rating-dialog-wrapper">
+        <div class="rating-header-bar">
+          <div class="title">行程评价</div>
+          <van-icon name="cross" class="close-icon" @click="handlePermanentlySkipRating" />
+        </div>
+        <div class="rating-dialog-content">
+          <div class="rating-stars">
+            <van-rate v-model="ratingValue" :size="30" color="#ffd21e" void-icon="star" void-color="#eee" />
+            <div class="rating-text">{{ ratingTips[ratingValue] }}</div>
+          </div>
+          <van-field
+            v-model="ratingComment"
+            rows="2"
+            autosize
+            type="textarea"
+            placeholder="评价内容不能为空"
+            maxlength="50"
+            show-word-limit
+            class="rating-input"
+          />
+        </div>
+        <div class="dialog-footer">
+          <van-button class="footer-btn" @click="showRatingDialog = false">下次再说</van-button>
+          <van-button
+            class="footer-btn confirm"
+            type="primary"
+            :disabled="!isRatingValid"
+            @click="handleSubmitRating"
+          >提交评价</van-button>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
 <script setup>
 import MapContainer from '@/components/MapContainer.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ref, onMounted, onUnmounted, computed } from 'vue'
-import { getOrderDetail, cancelOrder } from '@/api/order'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { getOrderDetail, cancelOrder, rateOrder, skipRatingOrder } from '@/api/order'
 import { getOrderConsumedItems } from '@/api/driver'
 import { useUserStore } from '@/stores/modules/user'
 import socket from '@/utils/socket'
-import { showToast } from 'vant'
+import { showToast} from 'vant'
 import { getUserInfo } from '@/api/user'
 
 const route = useRoute()
@@ -168,6 +222,77 @@ const orderDetail = ref(null)
 const consumedItems = ref([])
 const userStore = useUserStore()
 const userInfo = userStore.userInfo
+
+let isMounted = true
+
+// 评价相关状态
+const showRatingDialog = ref(false)
+const ratingValue = ref(5)
+const ratingComment = ref('默认五星好评！')
+const isSubmittingRating = ref(false)
+const ratingTips = {
+  1: '极差',
+  2: '不满',
+  3: '一般',
+  4: '满意',
+  5: '非常满意'
+}
+
+const isRatingValid = computed(() => {
+  return ratingComment.value.trim().length > 0
+})
+
+const handleSubmitRating = async () => {
+  if (isSubmittingRating.value) return
+  isSubmittingRating.value = true
+  try {
+    const res = await rateOrder(orderId, ratingValue.value, ratingComment.value)
+    if (res.code === 200) {
+      showToast('评价成功')
+      showRatingDialog.value = false
+      await fetchDetail() // 刷新订单详情
+    } else {
+      showToast(res.msg || '评价失败')
+    }
+  } catch {
+    showToast('评价提交失败')
+  } finally {
+    isSubmittingRating.value = false
+  }
+}
+
+const handlePermanentlySkipRating = async () => {
+  // 如果已经提交评分或正在提交评分，则不再触发 skip
+  if (isSubmittingRating.value) return
+
+  // 立即关闭弹窗，提供更好的用户体验
+  showRatingDialog.value = false
+
+  // 只有当订单状态是已完成，且还没有评价时才触发 skip
+  if (
+    orderDetail.value?.status === 'finished' &&
+    !orderDetail.value?.rating &&
+    !orderDetail.value?.rating_skipped
+  ) {
+    try {
+      const res = await skipRatingOrder(orderId)
+      if (res.code === 200) {
+        orderDetail.value.rating_skipped = 1
+        console.log('Successfully permanently skipped rating')
+      }
+    } catch (err) {
+      console.warn('Skip rating request failed:', err)
+    }
+  }
+}
+
+// 监听评分变化，改变默认行为
+watch(ratingValue, (newVal) => {
+  // 如果当前是默认评价且评分发生了变化，则清空
+  if (ratingComment.value === '默认五星好评！' && newVal !== 5) {
+    ratingComment.value = ''
+  }
+})
 
 const itemFee = computed(() => {
   return consumedItems.value.reduce(
@@ -375,9 +500,20 @@ const fetchDetail = async () => {
     getOrderConsumedItems(orderId)
   ])
 
+  if (!isMounted) return
+
   if (res?.code === 200) {
     orderDetail.value = res.data
     drawMarkersAndRoute()
+
+    // 检查是否需要弹出评价框：已完成、未评价、未永久跳过
+    if (
+      orderDetail.value.status === 'finished' &&
+      !orderDetail.value.rating &&
+      !orderDetail.value.rating_skipped
+    ) {
+      showRatingDialog.value = true
+    }
   } else {
     showToast('订单不存在')
     router.back()
@@ -410,9 +546,19 @@ const handleCancel = async () => {
 
 // Socket 事件处理函数
 const onOrderStatus = async (p) => {
+  if (!isMounted) return
   if (String(p.orderId) === String(orderId)) {
+    const oldStatus = orderDetail.value?.status
     orderDetail.value.status = p.status
+
+    if (p.status === 'cancelled' && oldStatus !== 'cancelled') {
+      showToast('订单已取消')
+      // 如果已取消，不再继续执行后续复杂的详情获取和重绘逻辑
+      return
+    }
+
     await fetchDetail() // 状态变更时刷新详情，获取最新费用、司机信息等
+    if (!isMounted) return
 
     // 如果订单完成，刷新余额
     if (p.status === 'finished') {
@@ -424,6 +570,7 @@ const onOrderStatus = async (p) => {
 
 // 物品更新监听
 const onItemsUpdated = (p) => {
+  if (!isMounted) return
   if (String(p.orderId) === String(orderId)) {
     console.log('[Socket] 物品更新，刷新明细')
     fetchItems() // 专门刷新物品列表
@@ -433,12 +580,14 @@ const onItemsUpdated = (p) => {
 // 专门刷新物品的函数（复用 DriverItems 的逻辑）
 const fetchItems = async () => {
   const resItems = await getOrderConsumedItems(orderId)
+  if (!isMounted) return
   if (resItems?.code === 200) {
     consumedItems.value = resItems.data
   }
 }
 
 const onDriverLocation = (p) => {
+  if (!isMounted) return
   if (String(p.orderId) === String(orderId)) {
     const lng = Number(p.lng)
     const lat = Number(p.lat)
@@ -458,6 +607,7 @@ const onDriverLocation = (p) => {
 }
 
 const onSimulatePath = (data) => {
+  if (!isMounted) return
   if (
     String(data.orderId) === String(orderId) &&
     data.path &&
@@ -538,6 +688,7 @@ const onSimulatePath = (data) => {
 }
 
 onMounted(async () => {
+  isMounted = true
   await fetchDetail()
   socket.emit('order:subscribe', { orderId })
 
@@ -550,6 +701,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  isMounted = false
   // 移除所有 Socket 监听器，防止组件卸载后仍然执行逻辑
   socket.off('order:status', onOrderStatus)
   socket.off('order:items_updated', onItemsUpdated)
@@ -806,6 +958,110 @@ const simulateMovementWithTimerForPassenger = (pathPoints) => {
   font-size: 12px;
   border-radius: 4px;
   text-align: center;
+}
+
+.driver-rating {
+  font-size: 12px;
+  color: #666;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+  padding: 1px 4px;
+  border-radius: 4px;
+  margin-left: 10px;
+}
+
+.rating-display {
+  margin-top: 10px;
+}
+
+.rating-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: #333;
+}
+
+.rating-comment {
+  font-size: 13px;
+  color: #666;
+  background: #f9fafc;
+  padding: 10px;
+  border-radius: 8px;
+  line-height: 1.5;
+}
+
+.rating-popup {
+  width: 90%;
+}
+
+.rating-dialog-wrapper {
+  background: #fff;
+}
+
+.rating-header-bar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 15px;
+  position: relative;
+  border-bottom: 1px solid #f5f5f5;
+}
+
+.rating-header-bar .title {
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.rating-header-bar .close-icon {
+  position: absolute;
+  right: 15px;
+  font-size: 20px;
+  color: #999;
+  cursor: pointer;
+}
+
+.rating-dialog-content {
+  padding: 20px 15px;
+}
+
+.rating-stars {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.rating-text {
+  font-size: 14px;
+  color: #ff976a;
+  font-weight: 500;
+}
+
+.rating-input {
+  background: #f7f8fa;
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 15px;
+  padding: 15px 20px 20px;
+}
+
+.footer-btn {
+  flex: 1;
+  border-radius: 25px;
+  height: 44px;
+}
+
+.footer-btn.confirm {
+  box-shadow: 0 4px 12px rgba(0, 181, 120, 0.2);
 }
 
 .action-area {

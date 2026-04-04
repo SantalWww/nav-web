@@ -50,7 +50,7 @@
             }}</span
           >
           <span class="rating"
-            ><van-icon name="star" color="#ff976a" /> 4.9</span
+            ><van-icon name="star" color="#ff976a" /> {{ userStore.userInfo.averageRating || '5.0' }}</span
           >
         </div>
         <div class="info-row actions">

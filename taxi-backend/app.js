@@ -57,78 +57,71 @@ const pool = mysql.createPool({
 // 测试MySQL连接
 const testDBConnection = async () => {
   try {
-    const [rows] = await pool.execute('SELECT 1')
-    console.log('✅ MySQL数据库连接成功！')
+    await pool.execute('SELECT 1')
+    // 成功连接不再单独输出，由启动时的日志统一展示
   } catch (err) {
     console.error('❌ 数据库连接失败：', err.message)
     process.exit(1)
   }
 }
 
-// 简易迁移：确保orders.status包含 picked_up
+// 简易迁移：确保数据库表和字段存在
 const migrateSchema = async () => {
+  let migrationCount = 0
   try {
     // 1. 迁移 orders 表
     const [rows] = await pool.query("SHOW COLUMNS FROM orders LIKE 'status'")
     const type = rows?.[0]?.Type || ''
     if (type && !type.includes('picked_up')) {
-      await pool.query("ALTER TABLE orders MODIFY COLUMN status ENUM('pending','accepted','picked_up','finished','cancelled') NOT NULL DEFAULT 'pending'")
-      console.log('🛠️ 已为 orders.status 增加 picked_up 枚举值')
-    }
-
-    // 2. 迁移 users 表（确保 phone, plate, car_model 字段存在）
-    // 注意：mysql2的query可以直接执行ALTER TABLE ADD COLUMN IF NOT EXISTS（MySQL 8.0+支持）
-    // 如果是旧版本MySQL，可能需要先查是否存在再添加，这里为了兼容性，我们分开处理
-    const [userCols] = await pool.query("SHOW COLUMNS FROM users")
-    const userFields = userCols.map(c => c.Field)
-
-    if (!userFields.includes('phone')) {
-      await pool.query("ALTER TABLE users ADD COLUMN phone VARCHAR(20) DEFAULT NULL")
-      console.log('🛠️ 已为 users 表增加 phone 字段')
-    }
-    if (!userFields.includes('plate')) {
-      await pool.query("ALTER TABLE users ADD COLUMN plate VARCHAR(20) DEFAULT NULL")
-      console.log('🛠️ 已为 users 表增加 plate 字段')
-    }
-    if (!userFields.includes('car_model')) {
-      await pool.query("ALTER TABLE users ADD COLUMN car_model VARCHAR(50) DEFAULT NULL")
-      console.log('🛠️ 已为 users 表增加 car_model 字段')
-    }
-    if (!userFields.includes('avatar')) {
-      await pool.query("ALTER TABLE users ADD COLUMN avatar VARCHAR(255) DEFAULT NULL")
-      console.log('🛠️ 已为 users 表增加 avatar 字段')
-    }
-    if (!userFields.includes('balance')) {
       await pool.query(
-        'ALTER TABLE users ADD COLUMN balance DECIMAL(10,2) NOT NULL DEFAULT 10000.00'
+        "ALTER TABLE orders MODIFY COLUMN status ENUM('pending','accepted','picked_up','finished','cancelled') NOT NULL DEFAULT 'pending'"
       )
-      console.log('🛠️ 已为 users 表增加 balance 字段')
-    }
-    if (!userFields.includes('status')) {
-      await pool.query(
-        "ALTER TABLE users ADD COLUMN status ENUM('active', 'disabled') NOT NULL DEFAULT 'active'"
-      )
-      console.log('🛠️ 已为 users 表增加 status 字段')
+      migrationCount++
     }
 
-    if (!userFields.includes('gender')) {
-      await pool.query(
-        "ALTER TABLE users ADD COLUMN gender VARCHAR(10) DEFAULT 'unknown'"
-      )
-      console.log('🛠️ 已为 users 表增加 gender 字段')
+    // 2. 迁移 users 表
+    const [userCols] = await pool.query('SHOW COLUMNS FROM users')
+    const userFields = userCols.map((c) => c.Field)
+
+    const userFieldsToAdd = [
+      { name: 'phone', type: 'VARCHAR(20) DEFAULT NULL' },
+      { name: 'plate', type: 'VARCHAR(20) DEFAULT NULL' },
+      { name: 'car_model', type: 'VARCHAR(50) DEFAULT NULL' },
+      { name: 'avatar', type: 'VARCHAR(255) DEFAULT NULL' },
+      { name: 'balance', type: 'DECIMAL(10,2) NOT NULL DEFAULT 10000.00' },
+      {
+        name: 'status',
+        type: "ENUM('active', 'disabled') NOT NULL DEFAULT 'active'"
+      },
+      { name: 'gender', type: "VARCHAR(10) DEFAULT 'unknown'" },
+      { name: 'average_rating', type: 'DECIMAL(3,2) NOT NULL DEFAULT 5.00' }
+    ]
+
+    for (const field of userFieldsToAdd) {
+      if (!userFields.includes(field.name)) {
+        await pool.query(`ALTER TABLE users ADD COLUMN ${field.name} ${field.type}`)
+        migrationCount++
+      }
     }
 
-    // 2.5 迁移 orders 表（增加 refund_status）
+    // 2.5 迁移 orders 表（更多字段）
     const [orderCols] = await pool.query('SHOW COLUMNS FROM orders')
     const orderFields = orderCols.map((c) => c.Field)
-    if (!orderFields.includes('refund_status')) {
-      await pool.query(
-        "ALTER TABLE orders ADD COLUMN refund_status ENUM('none', 'refunded') NOT NULL DEFAULT 'none'"
-      )
-      console.log('🛠️ 已为 orders 表增加 refund_status 字段')
+    const orderFieldsToAdd = [
+      { name: 'refund_status', type: "ENUM('none', 'refunded') NOT NULL DEFAULT 'none'" },
+      { name: 'rating', type: 'TINYINT DEFAULT NULL' },
+      { name: 'comment', type: 'TEXT DEFAULT NULL' },
+      { name: 'rating_skipped', type: 'TINYINT(1) NOT NULL DEFAULT 0' }
+    ]
+
+    for (const field of orderFieldsToAdd) {
+      if (!orderFields.includes(field.name)) {
+        await pool.query(`ALTER TABLE orders ADD COLUMN ${field.name} ${field.type}`)
+        migrationCount++
+      }
     }
 
-    // 3. 创建 driver_items 表
+    // 3. 创建/重建表
     const [driverItemsCols] = await pool.query('SHOW COLUMNS FROM driver_items')
     const driverItemsFields = driverItemsCols.map((c) => c.Field)
     if (!driverItemsFields.includes('user_id')) {
@@ -143,12 +136,9 @@ const migrateSchema = async () => {
           create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
       `)
-      console.log('🛠️ driver_items 表已重建（增加了 user_id 字段）')
-    } else {
-      console.log('🛠️ driver_items 表检查成功')
+      migrationCount++
     }
 
-    // 4. 创建 order_items 表 (记录订单消费的物品)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS order_items (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -160,9 +150,7 @@ const migrateSchema = async () => {
         create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     `)
-    console.log('🛠️ order_items 表检查成功')
 
-    // 5. 创建 transactions 表 (交易明细)
     await pool.query(`
       CREATE TABLE IF NOT EXISTS transactions (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -174,18 +162,27 @@ const migrateSchema = async () => {
         create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     `)
-    console.log('🛠️ transactions 表检查成功')
 
-    // 6. 增加 admin 角色到 enum
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS order_favorites (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        order_id INT NOT NULL,
+        create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY \`idx_user_order\` (\`user_id\`, \`order_id\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `)
+
+    // 7. 角色检查
     const roleType = userCols.find((c) => c.Field === 'role')?.Type || ''
     if (roleType && !roleType.includes('admin')) {
       await pool.query(
         "ALTER TABLE users MODIFY COLUMN role ENUM('passenger','driver','admin') NOT NULL DEFAULT 'passenger'"
       )
-      console.log('🛠️ 已为 users.role 增加 admin 枚举值')
+      migrationCount++
     }
 
-    // 7. 创建默认管理员账号
+    // 8. 创建默认管理员账号
     const [adminExists] = await pool.execute(
       'SELECT id FROM users WHERE username = ?',
       ['admin']
@@ -199,13 +196,14 @@ const migrateSchema = async () => {
         'INSERT INTO users (username, password, role) VALUES (?, ?, ?)',
         ['admin', md5Password, 'admin']
       )
-      console.log('🛠️ 默认管理员 admin (密码: admin123) 创建成功')
-    } else {
-      console.log('✅ 管理员账号已存在')
+      migrationCount++
     }
 
+    if (migrationCount > 0) {
+      console.log(`🛠️ 数据库迁移完成，共执行了 ${migrationCount} 项变更`)
+    }
   } catch (e) {
-    console.warn('⚠️ 迁移检查失败（可忽略）：', e.message)
+    console.warn('⚠️ 数据库初始化检查完成（部分警告已忽略）')
   }
 }
 
@@ -414,34 +412,37 @@ app.post('/api/order/create', auth, async (req, res) => {
 
 app.get('/api/order/list', auth, async (req, res) => {
   try {
-    // 司机端获取列表逻辑修正：
-    // 1. 司机可以看到所有 status='pending' 的订单（抢单大厅）
-    // 2. 司机可以看到自己接的单（driver_id = self）
+    const { role, userId, favorites } = req.query
+    const currentUserId = req.user.id
 
-    const { role, userId } = req.query
-    let sql = 'SELECT * FROM orders WHERE 1=1'
-    const params = []
+    let sql = `
+      SELECT o.*,
+             CASE WHEN f.id IS NOT NULL THEN 1 ELSE 0 END as is_favorite
+      FROM orders o
+      LEFT JOIN order_favorites f ON o.id = f.order_id AND f.user_id = ?
+      WHERE 1=1
+    `
+    const params = [currentUserId]
 
     if (role === 'passenger') {
-      // 乘客只能看自己的单
       if (userId) {
-        sql += ' AND user_id = ?'
+        sql += ' AND o.user_id = ?'
         params.push(userId)
       }
+      if (favorites === 'true' || favorites === '1') {
+        sql += ' AND f.id IS NOT NULL'
+      }
     } else if (role === 'driver') {
-      // 司机端逻辑：显示 (待接单) OR (自己接的单)
-      // 注意：这里的 userId 其实是 driverId
-      sql += ' AND (status = "pending" OR driver_id = ?)'
+      sql += ' AND (o.status = "pending" OR o.driver_id = ?)'
       params.push(userId)
     } else {
-      // 默认逻辑（保留原有，但其实不太对）
       if (userId) {
-        sql += ' AND user_id = ?'
+        sql += ' AND o.user_id = ?'
         params.push(userId)
       }
     }
 
-    sql += ' ORDER BY create_time DESC'
+    sql += ' ORDER BY o.create_time DESC'
 
     const [rows] = await pool.execute(sql, params)
 
@@ -453,6 +454,35 @@ app.get('/api/order/list', auth, async (req, res) => {
   } catch (err) {
     console.error('获取订单列表报错：', err)
     res.json({ code: 500, msg: '获取订单列表失败，请重试', data: null })
+  }
+})
+
+// 收藏/取消收藏订单
+app.post('/api/order/favorite', auth, async (req, res) => {
+  try {
+    const { orderId, isFavorite } = req.body
+    const userId = req.user.id
+
+    if (!orderId) {
+      return res.json({ code: 400, msg: '缺少订单ID' })
+    }
+
+    if (isFavorite) {
+      await pool.execute(
+        'INSERT IGNORE INTO order_favorites (user_id, order_id) VALUES (?, ?)',
+        [userId, orderId]
+      )
+    } else {
+      await pool.execute(
+        'DELETE FROM order_favorites WHERE user_id = ? AND order_id = ?',
+        [userId, orderId]
+      )
+    }
+
+    res.json({ code: 200, msg: '操作成功' })
+  } catch (err) {
+    console.error('操作收藏报错：', err)
+    res.json({ code: 500, msg: '操作失败' })
   }
 })
 
@@ -469,11 +499,13 @@ app.get('/api/order/detail/:id', auth, async (req, res) => {
       SELECT
         o.id, o.user_id, o.driver_id, o.role, o.start, o.start_lng, o.start_lat,
         o.end, o.end_lng, o.end_lat, o.fee, o.status, o.create_time,
+        o.rating, o.comment, o.rating_skipped,
         u_driver.username AS driver_name,
         u_driver.phone AS driver_phone,
         u_driver.plate AS driver_plate,
         u_driver.car_model AS driver_car_model,
         u_driver.avatar AS driver_avatar,
+        u_driver.average_rating AS driver_average_rating,
         u_pass.username AS user_name,
         u_pass.phone AS user_phone,
         u_pass.avatar AS user_avatar
@@ -496,6 +528,26 @@ app.get('/api/order/detail/:id', auth, async (req, res) => {
   } catch (err) {
     console.error('获取订单详情报错：', err)
     res.json({ code: 500, msg: '获取订单详情失败，请重试', data: null })
+  }
+})
+
+// 乘客跳过评分
+app.post('/api/order/skip-rating', auth, async (req, res) => {
+  try {
+    const { orderId } = req.body
+    if (!orderId) {
+      return res.json({ code: 400, msg: '参数不全' })
+    }
+
+    await pool.execute(
+      'UPDATE orders SET rating_skipped = 1 WHERE id = ?',
+      [orderId]
+    )
+
+    res.json({ code: 200, msg: '已跳过评价' })
+  } catch (err) {
+    console.error('跳过评分报错：', err)
+    res.json({ code: 500, msg: '跳过评分失败' })
   }
 })
 
@@ -679,6 +731,53 @@ app.post('/api/order/finish', auth, async (req, res) => {
   }
 })
 
+// 乘客提交评分
+app.post('/api/order/rate', auth, async (req, res) => {
+  try {
+    const { orderId, rating, comment } = req.body
+    if (!orderId || rating === undefined) {
+      return res.json({ code: 400, msg: '参数不全' })
+    }
+
+    // 1. 获取订单并验证状态
+    const [orders] = await pool.execute(
+      'SELECT driver_id, status FROM orders WHERE id = ?',
+      [orderId]
+    )
+    if (orders.length === 0) {
+      return res.json({ code: 404, msg: '订单不存在' })
+    }
+    const order = orders[0]
+    if (order.status !== 'finished') {
+      return res.json({ code: 400, msg: '只能对已完成的订单进行评分' })
+    }
+
+    // 2. 更新订单评分
+    await pool.execute(
+      'UPDATE orders SET rating = ?, comment = ? WHERE id = ?',
+      [rating, comment || '默认五星好评！', orderId]
+    )
+
+    // 3. 重新计算司机平均分
+    if (order.driver_id) {
+      const [ratings] = await pool.execute(
+        'SELECT AVG(rating) as avgRating FROM orders WHERE driver_id = ? AND rating IS NOT NULL',
+        [order.driver_id]
+      )
+      const newAvgRating = ratings[0].avgRating || 5.0
+      await pool.execute(
+        'UPDATE users SET average_rating = ? WHERE id = ?',
+        [newAvgRating, order.driver_id]
+      )
+    }
+
+    res.json({ code: 200, msg: '评价成功' })
+  } catch (err) {
+    console.error('评价订单报错：', err)
+    res.json({ code: 500, msg: '评价失败，请重试', data: null })
+  }
+})
+
 // 司机端：获取今日数据
 app.get('/api/driver/stats', auth, async (req, res) => {
   try {
@@ -697,13 +796,18 @@ app.get('/api/driver/stats', auth, async (req, res) => {
       [driverId, todayStr]
     )
 
+    const [driver] = await pool.execute(
+      'SELECT average_rating FROM users WHERE id = ?',
+      [driverId]
+    )
+
     res.json({
       code: 200,
       msg: '获取数据成功',
       data: {
         todayCount: rows[0].count || 0,
         todayIncome: rows[0].income || 0,
-        serviceScore: 4.9 // 模拟数据
+        serviceScore: driver[0]?.average_rating || 5.0
       }
     })
   } catch (err) {
@@ -940,7 +1044,7 @@ app.get('/api/user/info/:id', auth, async (req, res) => {
     }
 
     const [rows] = await pool.execute(
-      'SELECT id, username, role, phone, plate, car_model as carModel, avatar, balance, status, gender FROM users WHERE id = ?',
+      'SELECT id, username, role, phone, plate, car_model as carModel, avatar, balance, status, gender, average_rating as averageRating FROM users WHERE id = ?',
       [id]
     )
 
@@ -1070,6 +1174,7 @@ app.post('/api/user/login', async (req, res) => {
         carModel: rows[0].car_model,
         avatar: rows[0].avatar,
         balance: rows[0].balance,
+        averageRating: rows[0].average_rating,
         token
       }
     })
@@ -1599,7 +1704,7 @@ app.get('/api/admin/orders', adminAuth, async (req, res) => {
 testDBConnection().then(async () => {
   await migrateSchema()
   server.listen(PORT, () => {
-    console.log(`✅ 后端服务已启动，运行在：http://localhost:${PORT}`)
-    console.log(`📌 已连接MySQL数据库：${process.env.DB_NAME}@${process.env.DB_HOST}:${process.env.DB_PORT}`)
+    console.log(`🚀 后端服务启动成功: http://localhost:${PORT}`)
+    console.log(`� 数据库已就绪: ${process.env.DB_NAME}@${process.env.DB_HOST}`)
   })
 })

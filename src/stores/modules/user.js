@@ -13,7 +13,10 @@ export const useUserStore = defineStore(
       role: '',
       token: '',
       gender: 'unknown',
-      balance: 0
+      balance: 0,
+      carModel: '',
+      plate: '',
+      averageRating: 5.0
     })
     const isLogin = ref(false) // 是否登录
 
@@ -38,7 +41,8 @@ export const useUserStore = defineStore(
         phone: '',
         avatar: '',
         carModel: '',
-        plate: ''
+        plate: '',
+        averageRating: 5.0
       }
       isLogin.value = false
     }

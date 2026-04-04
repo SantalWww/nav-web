@@ -4,6 +4,8 @@
       title="车内物品借用/购买"
       left-arrow
       @click-left="router.back()"
+      :right-text="!isPassenger ? '添加' : ''"
+      @click-right="!isPassenger && openAddDialog()"
     />
 
     <div class="content">
@@ -14,8 +16,8 @@
           :title="item.name"
           :value="'¥' + item.price + '/次'"
           icon="shop-o"
-          :is-link="isPassenger"
-          @click="isPassenger && handleAdd(item)"
+          is-link
+          @click="handleAdd(item)"
         />
       </van-cell-group>
 
@@ -29,18 +31,18 @@
           :title="item.name"
           :value="'¥' + item.price"
           icon="goods-o"
-          :is-link="isPassenger"
-          @click="isPassenger && handleAdd(item)"
+          is-link
+          @click="handleAdd(item)"
         />
       </van-cell-group>
 
       <div class="consumed-section mt-12" v-if="consumedItems.length > 0">
         <div class="section-header">
           <span class="title">本次行程已选物品</span>
-          <span class="hint" v-if="isPassenger"><van-icon name="arrow-left" /> 左滑可删除</span>
+          <span class="hint"><van-icon name="arrow-left" /> 左滑可删除</span>
         </div>
         <van-cell-group inset>
-          <van-swipe-cell v-for="item in consumedItems" :key="item.id" :disabled="!isPassenger">
+          <van-swipe-cell v-for="item in consumedItems" :key="item.id">
             <van-cell :title="item.name" :label="'单价: ¥' + item.price">
               <template #value>
                 <div class="item-value-box">
@@ -48,18 +50,16 @@
                     >¥{{ (item.price * item.quantity).toFixed(2) }}</span
                   >
                   <van-stepper
-                    v-if="isPassenger"
                     v-model="item.quantity"
                     theme="round"
                     button-size="22"
                     min="1"
                     @change="(val) => handleQuantityChange(item.id, val)"
                   />
-                  <span v-else class="quantity-text">数量: {{ item.quantity }}</span>
                 </div>
               </template>
             </van-cell>
-            <template #right v-if="isPassenger">
+            <template #right>
               <van-button
                 square
                 type="danger"
@@ -77,6 +77,30 @@
         </van-cell-group>
       </div>
     </div>
+
+    <!-- 添加物品弹窗 (仅司机可用) -->
+    <van-dialog
+      v-model:show="showAddDialog"
+      title="添加非共享物品"
+      show-cancel-button
+      @confirm="handleSaveNewItem"
+    >
+      <div class="dialog-content">
+        <van-field
+          v-model="newItem.name"
+          label="物品名称"
+          placeholder="如：矿泉水"
+          required
+        />
+        <van-field
+          v-model="newItem.price"
+          type="number"
+          label="价格 (元)"
+          placeholder="请输入价格"
+          required
+        />
+      </div>
+    </van-dialog>
   </div>
 </template>
 
@@ -90,7 +114,8 @@ import {
   consumeItem,
   getOrderConsumedItems,
   updateConsumedItem,
-  deleteConsumedItem
+  deleteConsumedItem,
+  updateDriverItem
 } from '@/api/driver'
 import {
   showToast,
@@ -106,7 +131,46 @@ const orderId = route.params.orderId
 const items = ref([])
 const consumedItems = ref([])
 
+// 添加物品相关 (仅司机)
+const showAddDialog = ref(false)
+const newItem = ref({
+  name: '',
+  price: '',
+  type: 'disposable'
+})
+
 const isPassenger = computed(() => userStore.userInfo?.role === 'passenger')
+
+const openAddDialog = () => {
+  newItem.value = {
+    name: '',
+    price: '',
+    type: 'disposable'
+  }
+  showAddDialog.value = true
+}
+
+const handleSaveNewItem = async () => {
+  if (!newItem.value.name || !newItem.value.price) {
+    showToast('请填写完整信息')
+    return
+  }
+
+  try {
+    showLoadingToast({ message: '添加中...', forbidClick: true })
+    const res = await updateDriverItem(newItem.value)
+    if (res.code === 200) {
+      showToast('物品已添加到库存')
+      fetchItems() // 重新获取列表
+    } else {
+      showToast(res.msg || '添加失败')
+    }
+  } catch {
+    showToast('网络错误')
+  } finally {
+    closeToast()
+  }
+}
 
 const sharedItems = computed(() =>
   items.value.filter((i) => i.type === 'shared')
@@ -147,10 +211,13 @@ const onItemsUpdated = (p) => {
 }
 
 const handleAdd = (item) => {
-  if (!isPassenger.value) return
+  const confirmMsg = isPassenger.value
+    ? `确定要添加物品 [${item.name}] 吗？费用 ¥${item.price} 将在行程结束后统一结算。`
+    : `确定要为乘客添加物品 [${item.name}] 吗？`
+  
   showConfirmDialog({
     title: '确认添加',
-    message: `确定要添加物品 [${item.name}] 吗？费用 ¥${item.price} 将在行程结束后统一结算。`
+    message: confirmMsg
   })
     .then(async () => {
       try {
@@ -176,7 +243,6 @@ const handleAdd = (item) => {
 }
 
 const handleQuantityChange = async (id, quantity) => {
-  if (!isPassenger.value) return
   try {
     const res = await updateConsumedItem(id, quantity)
     if (res.code !== 200) {
@@ -190,7 +256,6 @@ const handleQuantityChange = async (id, quantity) => {
 }
 
 const handleDelete = async (id) => {
-  if (!isPassenger.value) return
   try {
     showLoadingToast({ message: '正在删除...', forbidClick: true })
     const res = await deleteConsumedItem(id)
@@ -249,6 +314,10 @@ onUnmounted(() => {
   text-align: center;
   color: #969799;
   font-size: 14px;
+}
+
+.dialog-content {
+  padding: 20px 10px;
 }
 
 .total-price {

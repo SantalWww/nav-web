@@ -54,6 +54,22 @@ export const finishOrder = (orderId, driverId) => {
   })
 }
 
+// 乘客评价订单
+export const rateOrder = (orderId, rating, comment) => {
+  return request.post('/order/rate', {
+    orderId,
+    rating,
+    comment
+  })
+}
+
+// 乘客跳过评价
+export const skipRatingOrder = (orderId) => {
+  return request.post('/order/skip-rating', {
+    orderId
+  })
+}
+
 // 取消订单（乘客/司机）
 export const cancelOrder = (orderId, userId, role) => {
   return request.post('/order/cancel', {

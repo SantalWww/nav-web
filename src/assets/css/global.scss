@@ -19,6 +19,19 @@ html, body, #app {
   --van-nav-bar-background: #fff;
   --van-nav-bar-title-color: #333;
   --van-cell-background: #fff;
+
+  // 增加 Toast 变量确保其可见性，防止全局样式干扰
+  --van-toast-background: rgba(0, 0, 0, 0.7);
+  --van-toast-text-color: #fff;
+}
+
+// 兜底修复：防止全局样式干扰 Toast
+.van-toast {
+  background-color: rgba(0, 0, 0, 0.7) !important;
+  color: #fff !important;
+  .van-toast__text {
+    color: #fff !important;
+  }
 }
 
 // 页面容器样式

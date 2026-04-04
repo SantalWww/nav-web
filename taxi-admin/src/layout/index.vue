@@ -30,7 +30,7 @@
         <div class="header-right">
           <el-dropdown @command="handleCommand">
             <span class="el-dropdown-link">
-              {{ username }}<el-icon class="el-icon--right"><arrow-down /></el-icon>
+              {{ username }}<el-icon class="el-icon--right"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
@@ -50,6 +50,7 @@
 <script setup>
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Monitor, User, List, ArrowDown } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const username = localStorage.getItem('admin_username') || '管理员'
