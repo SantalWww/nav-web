@@ -120,6 +120,21 @@ const handleNewOrder = (order) => {
   }
 }
 
+// 处理页面可见性变化
+const handleVisibilityChange = () => {
+  if (document.visibilityState === 'visible') {
+    fetchData()
+    if (socket.disconnected) {
+      socket.connect()
+    }
+  }
+}
+
+// 处理 Socket 重连
+const onSocketConnect = () => {
+  fetchData()
+}
+
 const handleMapLoaded = (mapInstance) => {
   console.log('地图加载完成', mapInstance)
 }
@@ -151,11 +166,15 @@ onMounted(() => {
   fetchData()
   // 开启 Socket 监听新订单
   socket.on('order:new', handleNewOrder)
+  socket.on('connect', onSocketConnect)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
   // 销毁监听
   socket.off('order:new', handleNewOrder)
+  socket.off('connect', onSocketConnect)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 

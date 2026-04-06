@@ -214,7 +214,7 @@ const handleAdd = (item) => {
   const confirmMsg = isPassenger.value
     ? `确定要添加物品 [${item.name}] 吗？费用 ¥${item.price} 将在行程结束后统一结算。`
     : `确定要为乘客添加物品 [${item.name}] 吗？`
-  
+
   showConfirmDialog({
     title: '确认添加',
     message: confirmMsg
@@ -270,15 +270,31 @@ const handleDelete = async (id) => {
   }
 }
 
+// 处理可见性和重连
+const handleVisibilityChange = () => {
+  if (document.visibilityState === 'visible') {
+    fetchItems()
+    if (socket.disconnected) socket.connect()
+  }
+}
+const onSocketConnect = () => {
+  socket.emit('order:subscribe', { orderId })
+  fetchItems()
+}
+
 onMounted(() => {
   fetchItems()
   // 订阅订单房间并监听物品更新
   socket.emit('order:subscribe', { orderId })
   socket.on('order:items_updated', onItemsUpdated)
+  socket.on('connect', onSocketConnect)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
   socket.off('order:items_updated', onItemsUpdated)
+  socket.off('connect', onSocketConnect)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
 

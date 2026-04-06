@@ -932,6 +932,24 @@ const onOrderStatus = (p) => {
   }
 }
 
+// 处理页面可见性变化（移动端后台恢复或锁屏唤醒）
+const handleVisibilityChange = () => {
+  if (document.visibilityState === 'visible') {
+    console.log('[App] 页面恢复可见，主动拉取最新订单状态')
+    fetchDetail()
+    if (socket.disconnected) {
+      socket.connect()
+    }
+  }
+}
+
+// 处理 Socket 重连
+const onSocketConnect = () => {
+  console.log('[Socket] 重连成功，重新订阅并拉取最新状态')
+  socket.emit('order:subscribe', { orderId })
+  fetchDetail()
+}
+
 // 物品更新监听
 const onItemsUpdated = (p) => {
   if (String(p.orderId) === String(orderId)) {
@@ -948,6 +966,9 @@ onMounted(async () => {
   socket.on('order:status', onOrderStatus)
   // 监听物品更新
   socket.on('order:items_updated', onItemsUpdated)
+
+  socket.on('connect', onSocketConnect)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 
   // 实时上报位置（使用浏览器真实定位）
   // 注意：在PC端调试时位置可能不会变化
@@ -1035,6 +1056,9 @@ onUnmounted(() => {
   // 移除 Socket 监听器
   socket.off('order:status', onOrderStatus)
   socket.off('order:items_updated', onItemsUpdated)
+  socket.off('connect', onSocketConnect)
+
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 
   // 销毁地图实例
   if (mapInstance) {

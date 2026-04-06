@@ -568,6 +568,27 @@ const onOrderStatus = async (p) => {
   }
 }
 
+// 处理页面可见性变化（移动端后台恢复或锁屏唤醒）
+const handleVisibilityChange = () => {
+  if (document.visibilityState === 'visible' && isMounted) {
+    console.log('[App] 页面恢复可见，主动拉取最新订单状态')
+    fetchDetail()
+    // 确保 Socket 连接正常
+    if (socket.disconnected) {
+      socket.connect()
+    }
+  }
+}
+
+// 处理 Socket 重连
+const onSocketConnect = () => {
+  console.log('[Socket] 重连成功，重新订阅并拉取最新状态')
+  socket.emit('order:subscribe', { orderId })
+  if (isMounted) {
+    fetchDetail()
+  }
+}
+
 // 物品更新监听
 const onItemsUpdated = (p) => {
   if (!isMounted) return
@@ -698,6 +719,10 @@ onMounted(async () => {
   socket.on('order:items_updated', onItemsUpdated)
   socket.on('driver:location', onDriverLocation)
   socket.on('driver:simulate:path', onSimulatePath)
+
+  // 处理移动端锁屏、切后台等重连或可见性恢复
+  socket.on('connect', onSocketConnect)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onUnmounted(() => {
@@ -707,6 +732,9 @@ onUnmounted(() => {
   socket.off('order:items_updated', onItemsUpdated)
   socket.off('driver:location', onDriverLocation)
   socket.off('driver:simulate:path', onSimulatePath)
+  socket.off('connect', onSocketConnect)
+
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 
   // 清理地图资源
   if (mapInstance) {
