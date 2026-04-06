@@ -199,7 +199,9 @@ onUnmounted(() => {
   bottom: 0;
   left: 0;
   width: 100%;
-  height: 45%;
+  height: auto;
+  min-height: 45%;
+  max-height: 60%;
   background: #fff;
   border-radius: 20px 20px 0 0;
   padding: 25px 20px;
@@ -207,6 +209,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  overflow-y: auto;
 }
 
 .status-header {
